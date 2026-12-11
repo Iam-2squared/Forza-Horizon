@@ -1,11 +1,11 @@
-# Coastline GT — HOME preview
+# Coastline GT — HOME preview V3
 
-Source: `index.html` (self-contained HTML with supplied background). This is a design preview, not the authenticated game. The preview label, placeholder player name and disabled race/logout actions are intentional. Local settings are browser-only.
+Cloudflare: https://coastline-gt-home-preview.yosuke-gw.workers.dev/
+Source: `index.html`, commit `b3763dfe049e73552749e6245408a284eb523316`.
+Deployment: `bb08caa6bd3845238c44bb817e523d55`.
 
-Cloudflare Worker: `coastline-gt-home-preview`
-URL: https://coastline-gt-home-preview.yosuke-gw.workers.dev/
-Source commit: `ccfe2036199c0abe1c3f29f95def2b30e2cb80ea`
+2026-12-11: compact single-column menu stack; World/Solo side by side, Ranking, selected car below. Static inline SVG for the default vehicle; three provisional illustrated cars. Responsive compact landscape CSS. Browser Rendering on the deployed URL verified 390x700 and 844x340 with document width/height equal to viewport, header/menu/car/footer bounds inside viewport, no overlap, and initial vehicle visible. At 390x700, opening the car picker displayed three choices and selecting Storm RS updated the HOME label. Physical iPhone Safari and attachment viewer not verified.
 
-2026-12-11: Cloudflare API reported successful deployment and enabled workers.dev. External HTTP/browser verification could not be completed. The deployment is a separate static preview Worker, not the game's production Worker. It has no DB, KGS credentials, authentication or game bindings. The source HTML is embedded in the Worker response; this deployment was made through the Cloudflare API, not an automatic GitHub deployment. Do not treat it as the final release.
+World is an explicitly labeled local test of readiness, late-join cancellation and two 5-second countdowns, not a real multiplayer lobby. Solo is a start-countdown preview. No real KGS session, races or ranking data; no fake ranking records. Production integration remains pending. Do not treat this isolated preview Worker as the game release. No database or other project changes.
 
-For game integration, reuse the visual design in the actual authenticated start screen, replace the placeholder with the verified display name, and connect actions to real game APIs. Keep KGS changes separate and preserve the existing services.
+Deployment through Cloudflare API; no automatic GitHub deployment configured for this preview.
