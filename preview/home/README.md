@@ -9,3 +9,11 @@ Deployment: `bb08caa6bd3845238c44bb817e523d55`.
 World is an explicitly labeled local test of readiness, late-join cancellation and two 5-second countdowns, not a real multiplayer lobby. Solo is a start-countdown preview. No real KGS session, races or ranking data; no fake ranking records. Production integration remains pending. Do not treat this isolated preview Worker as the game release. No database or other project changes.
 
 Deployment through Cloudflare API; no automatic GitHub deployment configured for this preview.
+
+## Solo V1 — playable prototype
+
+Source commits: `0e05aad` (WebGL game and physics), `8f53996` (HOME integration), `9489aad` (HUD and countdown adjustment). Cloudflare deployment: `502087ad4c7b4e139475c6edec7eb855`.
+
+Closed 2.137 km coastal course, 2 laps, three provisional cars, fixed 120 Hz physics, 5-second countdown, acceleration/brake and right-side drag steering, keyboard controls, drift, wall slowdown, minimap, speed and elapsed time HUD, finish/retry/home and car-specific local best. No cloud ranking or KGS authentication yet. The World lobby remains a labeled preview. Low-poly procedural WebGL assets, no external dependencies. No engine audio yet.
+
+Tests: deterministic controller completed two laps for Aero X1 (89.550s), Storm RS (89.691s), Nova GT (89.440s); lap transition, finish freeze, brake and drift tested. Cloudflare Browser Rendering at 844x340 verified real WebGL, countdown, keyboard acceleration, drift, viewport-bounded HUD and final screenshot after speed HUD reposition. Physical touch device and end-to-end manual full race remain unverified. The elapsed time is a local simulation timer and is not suitable for an official competitive ranking. No changes to KGS or D1.
