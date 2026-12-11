@@ -20,8 +20,8 @@ function physics(p,input,dt,car){if(p.finished)return;
  if(p.v<0||p.reverseHold>.38){p.v=clamp(p.v+(gas?11:brake?-5:3)*dt,-7,car.top);if(!gas&&!brake&&p.v>0)p.v=0}
  else{const accel=gas?car.acc*(1-.65*p.v/car.top):0,drag=.24+.0011*p.v*p.v;p.v=clamp(p.v+(accel-(brake?(p.drift?7.5:15):0)-drag-(p.drift?1.9:0))*dt,0,car.top)}
  const v=Math.abs(p.v),rate=Math.min(1.35,v*.21,(p.drift?26:23)*car.grip/Math.max(5,v));
- p.heading=angle(p.heading+steer*rate*Math.sign(p.v)*dt);
- const slipTarget=p.drift?-steer*Math.min(.32,v*.009):0;
+ p.heading=angle(p.heading-steer*rate*Math.sign(p.v)*dt);
+ const slipTarget=p.drift?steer*Math.min(.32,v*.009):0;
  p.slip=mix(p.slip,slipTarget,1-Math.exp(-dt*(p.drift?4:8)));
  const move=p.heading+p.slip,nx=p.x+Math.sin(move)*p.v*dt,nz=p.z+Math.cos(move)*p.v*dt;
  const n=nearest(nx,nz,p.index),limit=C.halfWidth-1.02;
@@ -45,7 +45,7 @@ function renderer(canvas,car){
  const I=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
  function mesh(){const a=[];return {a,tri(p,q,r,c){for(const v of [p,q,r])a.push(...v,...c)},quad(p,q,r,s,c){this.tri(p,q,r,c);this.tri(p,r,s,c)},box(x,y,z,w,h,d,c){const x1=x+w,y1=y+h,z1=z+d;this.quad([x,y,z],[x1,y,z],[x1,y1,z],[x,y1,z],c.map(v=>v*.73));this.quad([x,y,z1],[x1,y,z1],[x1,y1,z1],[x,y1,z1],c.map(v=>v*.91));this.quad([x,y,z],[x,y,z1],[x,y1,z1],[x,y1,z],c.map(v=>v*.82));this.quad([x1,y,z],[x1,y,z1],[x1,y1,z1],[x1,y1,z],c.map(v=>v*.9));this.quad([x,y1,z],[x1,y1,z],[x1,y1,z1],[x,y1,z1],c)}}}
  function buffer(m){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(m.a),gl.STATIC_DRAW);return {b,n:m.a.length/6}}
- const world=mesh(),carM=mesh(),smokeM=mesh();
+ const world=mesh(),carM=mesh(),smokeM=mesh(),shadowM=mesh();
  function P(t,o,h=0){return [t.x+t.rx*o,t.y+h,t.z+t.rz*o]}
  function strip(a,b,l,r,h,c){world.quad(P(a,l,h),P(a,r,h),P(b,r,h),P(b,l,h),c)}
  // Coast: shallow turquoise water, sand, a resort promenade, rocky headlands and a mountain interior.
@@ -106,7 +106,7 @@ function renderer(canvas,car){
  for(const x of [-1,1]){carM.quad([x*.38,.52,2.02],[x*.74,.51,2.06],[x*.84,.59,1.75],[x*.51,.61,1.80],[.90,.94,.96]);}
  for(const x of [-1,1])for(const z of [-1.28,1.25]){const inner=x*.82,outer=x*1.04;for(let j=0;j<24;j++){const a=j*TAU/24,b=(j+1)*TAU/24;const y0=.38+Math.cos(a)*.37,z0=z+Math.sin(a)*.37,y1=.38+Math.cos(b)*.37,z1=z+Math.sin(b)*.37;carM.quad([inner,y0,z0],[outer,y0,z0],[outer,y1,z1],[inner,y1,z1],dark);carM.tri([outer,.38,z],[outer,y0,z0],[outer,y1,z1],[.25,.27,.29]);carM.tri([outer+x*.003,.38,z],[outer+x*.003,.38+Math.cos(a)*.22,z+Math.sin(a)*.22],[outer+x*.003,.38+Math.cos(b)*.22,z+Math.sin(b)*.22],j%2?[.64,.66,.67]:[.35,.38,.40])}}
  smokeM.quad([-1,0,-1],[1,0,-1],[1,0,1],[-1,0,1],[.66,.70,.70]);
- const wb=buffer(world),cb=buffer(carM),sb=buffer(smokeM);gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
+ for(let i=0;i<24;i++){const a=i*TAU/24,b=(i+1)*TAU/24;shadowM.tri([0,0,0],[1.08*Math.cos(a),0,2.16*Math.sin(a)],[1.08*Math.cos(b),0,2.16*Math.sin(b)],[.075,.085,.09])}const wb=buffer(world),cb=buffer(carM),sb=buffer(smokeM),shb=buffer(shadowM);gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
  const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
  function look(e,t){const z=norm(e.map((x,i)=>x-t[i])),x=norm(cross([0,1,0],z)),y=cross(z,x);return [x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,-dot(x,e),-dot(y,e),-dot(z,e),1]}
  function mul(a,b){const o=new Float32Array(16);for(let i=0;i<4;i++)for(let j=0;j<4;j++)for(let k=0;k<4;k++)o[i*4+j]+=a[k*4+j]*b[i*4+k];return o}
@@ -115,9 +115,9 @@ function renderer(canvas,car){
  let cw=0,ch=0;const particles=[];
  return {render(p,dt){const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;const dpr=Math.min(window.devicePixelRatio||1,1.6),ww=Math.round(w*dpr),hh=Math.round(h*dpr);if(cw!==ww||ch!==hh){cw=ww;ch=hh;canvas.width=ww;canvas.height=hh;gl.viewport(0,0,ww,hh)}
  const t=track(p.s),x=p.x,z=p.z,y=t.y;const hcar=p.heading,fx=Math.sin(hcar),fz=Math.cos(hcar);
- const cameraDistance=7.4+Math.abs(p.v)*.035,ex=x-fx*cameraDistance,ez=z-fz*cameraDistance,e=[ex,y+4.2,ez],target=[x+fx*13,y+1.25,z+fz*13];const aspect=w/h,f=1/Math.tan((aspect<1?72:60)*Math.PI/360),near=.2,far=1250;const projection=[f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0];gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(vp,false,mul(projection,look(e,target)));gl.uniform3fv(eye,e);gl.uniform1f(timeUniform,performance.now()*.001);draw(wb,I);draw(cb,transform(x,y+.03,z,hcar));
+ const cameraDistance=7.4+Math.abs(p.v)*.035,ex=x-fx*cameraDistance,ez=z-fz*cameraDistance,e=[ex,y+4.2,ez],target=[x+fx*13,y+1.25,z+fz*13];const aspect=w/h,f=1/Math.tan((aspect<1?72:60)*Math.PI/360),near=.2,far=1250;const projection=[f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0];gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(vp,false,mul(projection,look(e,target)));gl.uniform3fv(eye,e);gl.uniform1f(timeUniform,performance.now()*.001);draw(wb,I);draw(shb,transform(x,y+.045,z,hcar));draw(cb,transform(x,y+.03,z,hcar));
  if(p.drift&&p.v>14&&dt>0){if(particles.length<28)particles.push({x:x-fx*1.8,y:y+.045,z:z-fz*1.8,age:0})}for(let i=particles.length-1;i>=0;i--){const a=particles[i];a.age+=dt;if(a.age>.45){particles.splice(i,1);continue}draw(sb,transform(a.x,a.y,a.z,t.heading,.23+a.age*.9))}
- },dispose(){for(const b of [wb,cb,sb])gl.deleteBuffer(b.b);gl.deleteProgram(program);const ext=gl.getExtension('WEBGL_lose_context');if(ext)ext.loseContext()}}
+ },dispose(){for(const b of [wb,cb,sb,shb])gl.deleteBuffer(b.b);gl.deleteProgram(program);const ext=gl.getExtension('WEBGL_lose_context');if(ext)ext.loseContext()}}
 }
 const fmt=t=>{const ms=Math.floor(Math.max(0,t)*1000);return Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')};
 let cleanup=null;
