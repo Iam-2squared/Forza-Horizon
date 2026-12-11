@@ -17,3 +17,12 @@ Source commits: `0e05aad` (WebGL game and physics), `8f53996` (HOME integration)
 Closed 2.137 km coastal course, 2 laps, three provisional cars, fixed 120 Hz physics, 5-second countdown, acceleration/brake and right-side drag steering, keyboard controls, drift, wall slowdown, minimap, speed and elapsed time HUD, finish/retry/home and car-specific local best. No cloud ranking or KGS authentication yet. The World lobby remains a labeled preview. Low-poly procedural WebGL assets, no external dependencies. No engine audio yet.
 
 Tests: deterministic controller completed two laps for Aero X1 (89.550s), Storm RS (89.691s), Nova GT (89.440s); lap transition, finish freeze, brake and drift tested. Cloudflare Browser Rendering at 844x340 verified real WebGL, countdown, keyboard acceleration, drift, viewport-bounded HUD and final screenshot after speed HUD reposition. Physical touch device and end-to-end manual full race remain unverified. The elapsed time is a local simulation timer and is not suitable for an official competitive ranking. No changes to KGS or D1.
+
+
+## Solo V2 — independent steering and coastal resort
+
+Source commits `10cfa51`, `2fef129`, `006f28f`, `a6e4468`; Cloudflare deployment `6c7919e6c80e4355bca85d8673d0421f`.
+
+World-space position and heading; steering modifies the heading only while steering input is nonzero. Releasing the wheel returns only its visual/input position to neutral, not vehicle heading. Camera follows vehicle heading. Track is used for local signed progress and boundary collision; a collision slows the vehicle without aligning its heading. Hold brake after stopping to reverse. Same icon on both pedals; brake red, accelerator green, no visible text. More winding 1.794 km circuit, two laps; left/right curvature, elevation changes. Procedural shoreline, water shader, beach umbrellas, hotels, villas, sidewalks, street lights, palms, rocks, guardrails and improved sports-car mesh. Local best key version bumped because course/physics changed.
+
+Deterministic test controller (not in playable game) completed both laps without contact: Aero X1 95.297s, Storm RS 94.903s, Nova GT 95.649s. Zero-steer acceleration reached a boundary with no heading change; releasing steering maintained heading exactly. Deployed browser screenshot at 844x340 verified rendering and textless pedals. Physical iPhone touch and manual two-lap play still require real-device validation. Graphics remain procedural stylized 3D, not photorealistic. KGS, World and shared ranking not changed.
