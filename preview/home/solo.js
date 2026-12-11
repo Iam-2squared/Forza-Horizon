@@ -87,13 +87,24 @@ function renderer(canvas,car){
  for(let k=0;k<12;k++){const a=track(0),b=track(1.8),l=-6.3+k*1.05,r=l+1.05;strip(a,b,l,r,.04,k%2?[.10,.12,.13]:[.96,.96,.92])}
  // Layered inland hills.
  for(let j=0;j<12;j++){const a=j*TAU/12,rad=74+(j%3)*13,x=Math.cos(a)*rad,z=Math.sin(a)*rad,y=22+(j%4)*12;for(let k=0;k<8;k++){const b=k*TAU/8,c=(k+1)*TAU/8;world.tri([x+Math.cos(b)*47,-.8,z+Math.sin(b)*47],[x+Math.cos(c)*47,-.8,z+Math.sin(c)*47],[x,y,z],[.22+(k%2)*.03,.37+(k%2)*.03,.23])}}
- // Low, sculpted body with a separate glass cabin, rear diffuser and four wheels.
- const c=car.color,dark=[.065,.075,.085],glass=[.10,.20,.26];function faceColor(f){return c.map(x=>Math.min(1,x*f))}
- function hull(z0,z1,w0,w1,y0,y1,y2){const a=[-w0,y1,z0],b=[w0,y1,z0],d=[-w1,y2,z1],e=[w1,y2,z1];carM.quad(a,b,e,d,faceColor(1.05));carM.quad([-w0,y0,z0],a,d,[-w1,y0,z1],faceColor(.72));carM.quad([w0,y0,z0],b,e,[w1,y0,z1],faceColor(.84));carM.quad([-w0,y0,z0],[w0,y0,z0],b,a,faceColor(.79));carM.quad([-w1,y0,z1],[w1,y0,z1],e,d,faceColor(.85))}
- hull(-2.1,-.9,.94,1.01,.37,.75,.86);hull(-.9,.9,1.01,.99,.37,.86,.72);hull(.9,2.05,.99,.89,.37,.72,.48);
- const g0=[-.77,.86,-.89],g1=[.77,.86,-.89],g2=[.61,1.28,-.38],g3=[-.61,1.28,-.38],g4=[-.57,1.28,.30],g5=[.57,1.28,.30],g6=[.72,.72,1.08],g7=[-.72,.72,1.08];carM.quad(g0,g1,g2,g3,glass);carM.quad(g3,g2,g5,g4,faceColor(1.07));carM.quad(g4,g5,g6,g7,glass);carM.quad(g0,g3,g4,g7,glass);carM.quad(g1,g2,g5,g6,glass);
- carM.box(-.91,.38,-2.14,1.82,.17,.12,dark);carM.box(-.89,.66,-2.155,.54,.068,.035,[1,.11,.07]);carM.box(.35,.66,-2.155,.54,.068,.035,[1,.11,.07]);carM.box(-.25,.55,-2.18,.5,.15,.04,[.73,.74,.69]);carM.box(-.85,.85,-1.9,1.7,.065,.32,faceColor(.9));
- for(const x of [-1,1])for(const z of [-1.28,1.25]){const inner=x*.82,outer=x*1.04;for(let j=0;j<16;j++){const a=j*TAU/16,b=(j+1)*TAU/16;const y0=.38+Math.cos(a)*.37,z0=z+Math.sin(a)*.37,y1=.38+Math.cos(b)*.37,z1=z+Math.sin(b)*.37;carM.quad([inner,y0,z0],[outer,y0,z0],[outer,y1,z1],[inner,y1,z1],dark);carM.tri([outer,.38,z],[outer,y0,z0],[outer,y1,z1],[.25,.27,.29]);carM.tri([outer+x*.003,.38,z],[outer+x*.003,.38+Math.cos(a)*.22,z+Math.sin(a)*.22],[outer+x*.003,.38+Math.cos(b)*.22,z+Math.sin(b)*.22],j%2?[.64,.66,.67]:[.35,.38,.40])}}
+ // Rounded multi-section body, curved glass, fenders, splitter and detailed rear fascia.
+ const c=car.color,dark=[.045,.055,.064],glass=[.10,.19,.24];function faceColor(f){return c.map(x=>Math.min(1,x*f))}
+ const isStorm=car.name==='Storm RS',isNova=car.name==='Nova GT',roof=isStorm?1.38:isNova?1.19:1.27;
+ const sections=[[-2.15,.80,.43,.66],[-1.95,.98,.47,.78],[-1.42,1.045,.47,.88],[-.82,1.015,.45,.87],[.05,.94,.43,.78],[.86,1.02,.45,.74],[1.40,1.025,.44,.70],[1.92,.92,.42,.51],[2.13,.75,.39,.40]];
+ const ring=(q)=>{const [z,w,y,h]=q;return [[-w*.86,y,z],[-w,y+.15,z],[-w*.97,h-.08,z],[-w*.77,h,z],[w*.77,h,z],[w*.97,h-.08,z],[w,y+.15,z],[w*.86,y,z]]};
+ for(let i=0;i<sections.length-1;i++){const a=ring(sections[i]),b=ring(sections[i+1]);for(let j=0;j<a.length-1;j++)carM.quad(a[j],a[j+1],b[j+1],b[j],faceColor([.56,.73,.94,1.07,.96,.79,.58][j]))}
+ for(const q of [sections[0],sections.at(-1)]){const a=ring(q);for(let j=1;j<a.length-1;j++)carM.tri(a[0],a[j],a[j+1],faceColor(.77))}
+ const cab=[[-1.02,.78,.87],[-.53,.68,roof-.07],[-.12,.62,roof],[.25,.60,roof-.015],[.62,.67,roof-.15],[1.16,.76,.71]];
+ const glassRing=q=>{const [z,w,h]=q;return [[-w,.79,z],[-w*.89,h-.06,z],[-w*.70,h,z],[w*.70,h,z],[w*.89,h-.06,z],[w,.79,z]]};
+ for(let i=0;i<cab.length-1;i++){const a=glassRing(cab[i]),b=glassRing(cab[i+1]);for(let j=0;j<5;j++)carM.quad(a[j],a[j+1],b[j+1],b[j],j===2&&i>0&&i<4?faceColor(1.04):j===1||j===3?[.15,.25,.30]:glass)}
+ for(const x of [-1,1]){carM.box(x<0?-.92:.82,.88,.34,.10,.10,.29,faceColor(.82));carM.box(x<0?-.98:.88,.90,.37,.15,.08,.18,dark);carM.quad([x*.94,.53,-.76],[x*.95,.53,.56],[x*.96,.63,.48],[x*.95,.64,-.72],[.06,.07,.08])}
+ // Rear diffuser and horizontal LED elements.
+ carM.box(-.84,.38,-2.155,1.68,.14,.08,dark);for(const x of [-.58,-.28,0,.28,.58])carM.box(x-.025,.31,-2.19,.05,.18,.16,[.07,.075,.08]);
+ for(const x of [-1,1]){const left=x<0?-.78:.24;carM.box(left,.60,-2.16,.54,.061,.04,[.47,.045,.035]);carM.box(left+.035,.618,-2.185,.47,.026,.025,[1,.10,.075]);carM.box(x<0?-.73:.51,.44,-2.195,.22,.08,.05,[.19,.20,.22]);carM.box(x<0?-.70:.54,.45,-2.22,.16,.05,.03,[.045,.045,.05])}
+ carM.box(-.17,.515,-2.18,.34,.105,.025,[.77,.79,.75]);carM.box(-.11,.535,-2.20,.22,.017,.01,[.22,.25,.27]);
+ if(isNova||isStorm){for(const x of [-.56,.53])carM.box(x,.82,-1.78,.06,.15,.10,dark);carM.box(-.94,.96,-1.98,1.88,.065,.38,faceColor(.87))}
+ for(const x of [-1,1]){carM.quad([x*.38,.52,2.02],[x*.74,.51,2.06],[x*.84,.59,1.75],[x*.51,.61,1.80],[.90,.94,.96]);}
+ for(const x of [-1,1])for(const z of [-1.28,1.25]){const inner=x*.82,outer=x*1.04;for(let j=0;j<24;j++){const a=j*TAU/24,b=(j+1)*TAU/24;const y0=.38+Math.cos(a)*.37,z0=z+Math.sin(a)*.37,y1=.38+Math.cos(b)*.37,z1=z+Math.sin(b)*.37;carM.quad([inner,y0,z0],[outer,y0,z0],[outer,y1,z1],[inner,y1,z1],dark);carM.tri([outer,.38,z],[outer,y0,z0],[outer,y1,z1],[.25,.27,.29]);carM.tri([outer+x*.003,.38,z],[outer+x*.003,.38+Math.cos(a)*.22,z+Math.sin(a)*.22],[outer+x*.003,.38+Math.cos(b)*.22,z+Math.sin(b)*.22],j%2?[.64,.66,.67]:[.35,.38,.40])}}
  smokeM.quad([-1,0,-1],[1,0,-1],[1,0,1],[-1,0,1],[.66,.70,.70]);
  const wb=buffer(world),cb=buffer(carM),sb=buffer(smokeM);gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);
  const norm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)},cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0);
@@ -104,7 +115,7 @@ function renderer(canvas,car){
  let cw=0,ch=0;const particles=[];
  return {render(p,dt){const w=canvas.clientWidth,h=canvas.clientHeight;if(!w||!h)return;const dpr=Math.min(window.devicePixelRatio||1,1.6),ww=Math.round(w*dpr),hh=Math.round(h*dpr);if(cw!==ww||ch!==hh){cw=ww;ch=hh;canvas.width=ww;canvas.height=hh;gl.viewport(0,0,ww,hh)}
  const t=track(p.s),x=p.x,z=p.z,y=t.y;const hcar=p.heading,fx=Math.sin(hcar),fz=Math.cos(hcar);
- const cameraDistance=8.6+p.v*.035,ex=x-fx*cameraDistance,ez=z-fz*cameraDistance,e=[ex,y+4.2,ez],target=[x+fx*13,y+1.25,z+fz*13];const aspect=w/h,f=1/Math.tan((aspect<1?72:60)*Math.PI/360),near=.2,far=1250;const projection=[f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0];gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(vp,false,mul(projection,look(e,target)));gl.uniform3fv(eye,e);gl.uniform1f(timeUniform,performance.now()*.001);draw(wb,I);draw(cb,transform(x,y+.03,z,hcar));
+ const cameraDistance=7.4+Math.abs(p.v)*.035,ex=x-fx*cameraDistance,ez=z-fz*cameraDistance,e=[ex,y+4.2,ez],target=[x+fx*13,y+1.25,z+fz*13];const aspect=w/h,f=1/Math.tan((aspect<1?72:60)*Math.PI/360),near=.2,far=1250;const projection=[f/aspect,0,0,0,0,f,0,0,0,0,(far+near)/(near-far),-1,0,0,2*far*near/(near-far),0];gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniformMatrix4fv(vp,false,mul(projection,look(e,target)));gl.uniform3fv(eye,e);gl.uniform1f(timeUniform,performance.now()*.001);draw(wb,I);draw(cb,transform(x,y+.03,z,hcar));
  if(p.drift&&p.v>14&&dt>0){if(particles.length<28)particles.push({x:x-fx*1.8,y:y+.045,z:z-fz*1.8,age:0})}for(let i=particles.length-1;i>=0;i--){const a=particles[i];a.age+=dt;if(a.age>.45){particles.splice(i,1);continue}draw(sb,transform(a.x,a.y,a.z,t.heading,.23+a.age*.9))}
  },dispose(){for(const b of [wb,cb,sb])gl.deleteBuffer(b.b);gl.deleteProgram(program);const ext=gl.getExtension('WEBGL_lose_context');if(ext)ext.loseContext()}}
 }
