@@ -1,11 +1,11 @@
 
-const C={segments:1024,halfWidth:6.7,laps:2,step:1/120};
+const C={segments:1024,halfWidth:10,laps:2,step:1/120};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*t;
 const wrap=(x,m)=>((x%m)+m)%m;
 const angle=x=>Math.atan2(Math.sin(x),Math.cos(x));
 const TAU=Math.PI*2;
 const points=[];
-function shape(t){const r=1+.13*Math.sin(3*t+.7)+.075*Math.cos(5*t)+.035*Math.sin(7*t);return [280*r*Math.cos(t),4*Math.sin(2*t)+2*Math.cos(3*t),245*r*Math.sin(t)]}
+function shape(t){const r=1+.13*Math.sin(3*t+.7)+.085*Math.cos(5*t)+.04*Math.sin(7*t)+.01*Math.sin(10*t);return [265*r*Math.cos(t),4*Math.sin(2*t)+2*Math.cos(3*t),235*r*Math.sin(t)]}
 let length=0;
 for(let i=0;i<=C.segments;i++){const p=shape(i/C.segments*TAU);if(i){const q=points[i-1];length+=Math.hypot(p[0]-q.x,p[2]-q.z)}points.push({x:p[0],y:p[1],z:p[2],s:length})}
 function track(s){s=wrap(s,length);let l=0,r=C.segments;while(r-l>1){const m=(l+r)>>1;if(points[m].s<=s)l=m;else r=m}const a=points[l],b=points[r],f=(s-a.s)/(b.s-a.s),t0=shape((l+f-.5)/C.segments*TAU),t1=shape((l+f+.5)/C.segments*TAU),d=Math.hypot(t1[0]-t0[0],t1[2]-t0[2]),tx=(t1[0]-t0[0])/d,tz=(t1[2]-t0[2])/d;return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),z:mix(a.z,b.z,f),tx,tz,rx:-tz,rz:tx,heading:Math.atan2(tx,tz)}}
@@ -15,14 +15,14 @@ function initial(){const t=track(0);return {x:t.x,z:t.z,s:0,offset:0,index:0,v:0
 function nearest(x,z,idx){let best=null;for(let d=-18;d<=18;d++){const i=wrap(idx+d,C.segments),a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,k=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1),px=a.x+dx*k,pz=a.z+dz*k,dist=(x-px)**2+(z-pz)**2;if(!best||dist<best.dist)best={dist,index:i,s:a.s+k*(b.s-a.s)}}const t=track(best.s);return {...best,t,offset:(x-t.x)*t.rx+(z-t.z)*t.rz}}
 function physics(p,input,dt,car){if(p.finished)return;
  const steer=clamp(input.steer,-1,1),gas=!!input.gas,brake=!!input.brake;
- p.drift=p.v>12&&Math.abs(steer)>.40&&(brake||Math.abs(steer)>.86);
+ const handbrake=!!input.drift&&p.v>7; p.drift=handbrake&&(Math.abs(steer)>.12||Math.abs(p.slip)>.12);
  if(brake&&!gas&&Math.abs(p.v)<.12)p.reverseHold+=dt;else if(!brake||gas)p.reverseHold=0;
  if(p.v<0||p.reverseHold>.38){p.v=clamp(p.v+(gas?11:brake?-5:3)*dt,-7,car.top);if(!gas&&!brake&&p.v>0)p.v=0}
- else{const accel=gas?car.acc*(1-.65*p.v/car.top):0,drag=.24+.0011*p.v*p.v;p.v=clamp(p.v+(accel-(brake?(p.drift?7.5:15):0)-drag-(p.drift?1.9:0))*dt,0,car.top)}
- const v=Math.abs(p.v),rate=Math.min(1.35,v*.21,(p.drift?26:23)*car.grip/Math.max(5,v));
+ else{const accel=gas?car.acc*(1-.65*p.v/car.top):0,drag=.24+.0011*p.v*p.v;p.v=clamp(p.v+(accel-(brake?(p.drift?7.5:15):0)-drag-(handbrake?(p.drift?2.7:4.5):0))*dt,0,car.top)}
+ const v=Math.abs(p.v),rate=Math.min(p.drift?2.45:1.95,v*.32,(p.drift?54:37)*car.grip/Math.max(5,v));
  p.heading=angle(p.heading-steer*rate*Math.sign(p.v)*dt);
- const slipTarget=p.drift?steer*Math.min(.32,v*.009):0;
- p.slip=mix(p.slip,slipTarget,1-Math.exp(-dt*(p.drift?4:8)));
+ const slipTarget=p.drift?clamp(steer*Math.min(.72,v*.025)+p.slip*.22,-.82,.82):0;
+ p.slip=mix(p.slip,slipTarget,1-Math.exp(-dt*(p.drift?3.8:6.5)));
  const move=p.heading+p.slip,nx=p.x+Math.sin(move)*p.v*dt,nz=p.z+Math.cos(move)*p.v*dt;
  const n=nearest(nx,nz,p.index),limit=C.halfWidth-1.02;
  p.wall=Math.abs(n.offset)>limit;
@@ -55,7 +55,7 @@ function physics(p,input,dt,car){if(p.finished)return;
  if(p.s>=length*C.laps){p.elapsed+=dt*clamp((length*C.laps-old)/Math.max(.00001,delta),0,1);p.s=length*C.laps;p.finished=true}else p.elapsed+=dt;
 }
 
-function grid(index){const s=-index*5.5,t=track(s),o=index%2?2.1:-2.1;const n=nearest(t.x+t.rx*o,t.z+t.rz*o,index===0?0:C.segments-1-Math.floor(index*3));return {...initial(),s,x:t.x+t.rx*o,z:t.z+t.rz*o,offset:o,index:n.index,heading:t.heading}}
+function grid(index){const s=-Math.floor(index/4)*7.5-(index%4)*.55,t=track(s),o=[-7.5,-2.5,2.5,7.5][index%4];const n=nearest(t.x+t.rx*o,t.z+t.rz*o,index===0?0:C.segments-1-Math.floor(index/4)*5);return {...initial(),s,x:t.x+t.rx*o,z:t.z+t.rz*o,offset:o,index:n.index,heading:t.heading}}
 function collide(a,b){if(a.finished||b.finished)return false;const dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz);if(d>=2.45)return false;const nx=d>1e-5?dx/d:1,nz=d>1e-5?dz/d:0;const va=[Math.sin(a.heading+a.slip)*a.v,Math.cos(a.heading+a.slip)*a.v],vb=[Math.sin(b.heading+b.slip)*b.v,Math.cos(b.heading+b.slip)*b.v];const closing=(va[0]-vb[0])*nx+(va[1]-vb[1])*nz;
  const push=(2.45-d)*.5;function separate(p,sign){const n=nearest(p.x+nx*push*sign,p.z+nz*push*sign,p.index),o=clamp(n.offset,-C.halfWidth+1.04,C.halfWidth-1.04);p.x=n.t.x+n.t.rx*o;p.z=n.t.z+n.t.rz*o;p.offset=o;p.index=n.index;const delta=wrap(n.s-wrap(p.s,length)+length/2,length)-length/2;if(Math.abs(delta)<3)p.s+=delta}
  separate(a,-1);separate(b,1);if(closing<=0)return true;const j=closing*.57;
