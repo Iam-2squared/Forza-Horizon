@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import {C,length,specs,initial,physics,grid,collide,clamp} from './race-physics.js';
-const neutral={gas:false,brake:false,steer:0};
+const neutral={gas:false,brake:false,steer:0,drift:false};
 const MAX=8,WAIT=5000,INTRO=5000,COUNT=5000,MAX_RACE=240000;
 export class CoastlineRace extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.sql=ctx.storage.sql;this.sql.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, body TEXT NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS best (member TEXT PRIMARY KEY, name TEXT NOT NULL, ms INTEGER NOT NULL, car INTEGER NOT NULL, mode TEXT NOT NULL)');}
@@ -28,7 +28,7 @@ export class CoastlineRace extends DurableObject {
     for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)collide(active[i].pose,active[j].pose);
     s.last=t+C.step*1000;
    }
-   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v1').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
+   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v2').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
    if(now>=s.startAt+MAX_RACE)for(const p of s.players)if(!p.finishAt)p.dnf=true;
    if(s.players.every(p=>p.finishAt||p.dnf)){s.phase='done';s.finishedAt=now}
   }
@@ -51,7 +51,7 @@ export class CoastlineRace extends DurableObject {
   await this.advance(s,now);p=this.find(s,member);if(!p){this.save(s);return {error:'接続が切れました。再参加してください。'}}
   p.seen=now;
   if(op==='ready'&&s.phase==='waiting'){p.ready=body.ready;if(!p.ready)s.deadline=0;await this.advance(s,now)}
-  if(op==='tick'&&s.phase==='race'&&!p.finishAt&&!p.dnf){p.input={gas:body.gas,brake:body.brake,steer:clamp(body.steer,-1,1)};p.inputAt=now}
+  if(op==='tick'&&s.phase==='race'&&!p.finishAt&&!p.dnf){p.input={gas:body.gas,brake:body.brake,steer:clamp(body.steer,-1,1),drift:body.drift===true};p.inputAt=now}
   if(op==='leave'){if(s.phase==='waiting'){s.players=s.players.filter(x=>x!==p);s.deadline=0}else if(!p.finishAt){p.dnf=true;p.input=neutral}await this.advance(s,now)}
   this.save(s);return this.view(s,member,now);
  }
