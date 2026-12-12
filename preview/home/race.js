@@ -1,10 +1,10 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
 const fmt=ms=>{ms=Math.round(ms);return Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')};
-async function api(body){const r=await fetch('/api/race',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});if(r.status===401){location.replace('/login');throw Error('ログインが必要です')}const d=await r.json();if(!r.ok)throw Error(d.error||d.message||'通信に失敗しました');return d}
+async function api(body){const r=await fetch('/api/race',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,course:2}),cache:'no-store'});if(r.status===401){location.replace('/login');throw Error('ログインが必要です')}const d=await r.json();if(!r.ok)throw Error(d.error||d.message||'通信に失敗しました');return d}
 let active=null,opening=false;
 class Network{
- constructor(mode,car,snapshot){this.mode=mode;this.car=car;this.snapshot=snapshot;this.input={gas:false,brake:false,steer:0};this.received=performance.now();this.running=true;this.busy=false;this.failed=0;this.onupdate=null;this.onError=null;}
+ constructor(mode,car,snapshot){this.mode=mode;this.car=car;this.snapshot=snapshot;this.input={gas:false,brake:false,steer:0,drift:false};this.received=performance.now();this.running=true;this.busy=false;this.failed=0;this.onupdate=null;this.onError=null;}
  clock(){return this.snapshot.now+performance.now()-this.received}
  accept(s){this.previous=this.snapshot;this.snapshot=s;this.received=performance.now();this.failed=0;this.onupdate?.(s)}
  async command(op,extra={}){if(!this.running)return;if(this.busy){if(op==='ready')this.pendingReady=extra;return}this.busy=true;try{const s=await api({op,mode:this.mode,id:this.snapshot.id,...extra});if(this.running)this.accept(s)}catch(e){if(++this.failed>=4){this.stop();this.onError?.(e)}}finally{this.busy=false;if(this.pendingReady&&this.running){const p=this.pendingReady;this.pendingReady=null;this.command('ready',p)}}}
