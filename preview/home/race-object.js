@@ -34,7 +34,37 @@ export class CoastlineRace extends DurableObject {
   }
  }
  command(member,name,op,body){const task=(this.queue||Promise.resolve()).then(()=>this.runCommand(member,name,op,body));this.queue=task.catch(()=>{});return task}
+ async replay(member,name,op,body,now){
+  let s=this.load();
+  if(op==='soloBegin'){
+   s={id:crypto.randomUUID(),member,name,car:body.car,created:now,steps:0,batch:0,pose:initial(),armed:false,gas:false,done:false,saved:false,canceled:false};
+   this.save(s);return {id:s.id,ack:0,done:false};
+  }
+  if(!s||s.id!==body.id||s.member!==member||s.canceled)return {error:'ソロレースの有効期限が切れました。'};
+  if(op==='soloLeave'){s.canceled=true;this.save(s);return {ok:true}}
+  if(op!=='soloInput')return {error:'無効な操作'};
+  const reply=()=>({id:s.id,ack:s.batch,done:s.done,ms:s.ms||null,saved:s.saved});
+  if(body.batch<=s.batch)return reply();
+  if(s.done||body.batch!==s.batch+1||now-s.created>300000)return {error:'走行データの順序または期限が無効です。'};
+  let total=0,seq=s.lastNitro||0;
+  for(const row of body.runs){
+   if(!Array.isArray(row)||row.length!==4||!row.every(Number.isInteger)||row[0]<1||row[0]>120||row[1]<0||row[1]>7||Math.abs(row[2])>1000||row[3]<seq||row[3]>10000)return {error:'無効な走行入力です。'};
+   total+=row[0];seq=row[3];
+  }
+  if(total<1||total>120||s.steps+total>29400||(s.steps+total)*C.step*1000>now-s.created+1000)return {error:'走行時間が無効です。'};
+  for(const [count,flags,steer,nitro] of body.runs){
+   const input={gas:!!(flags&1),brake:!!(flags&2),drift:!!(flags&4),steer:steer/1000,nitro};
+   for(let i=0;i<count&&!s.done;i++){
+    if(s.steps<600){const left=5000-s.steps*C.step*1000;if(input.gas&&!s.gas)s.armed=left<=3200&&left>=1700;if(!input.gas)s.armed=false;s.gas=input.gas;s.steps++;if(s.steps===600)s.pose.launch=s.armed&&s.gas?1.8:0;}
+    else{physics(s.pose,input,C.step,specs[s.car]);s.steps++;if(s.pose.finished){s.done=true;s.ms=Math.round(s.pose.elapsed*1000);}}
+   }
+  }
+  s.lastNitro=seq;s.batch=body.batch;
+  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v3').best(member,name,s.ms,s.car,'solo');s.saved=true}}
+  this.save(s);return reply();
+ }
  async runCommand(member,name,op,body){
+  if(['soloBegin','soloInput','soloLeave'].includes(op))return this.replay(member,name,op,body,Date.now());
   const now=Date.now(),mode=body.mode;let s=this.load();
   if(op==='join'){
    if(s){await this.advance(s,now);if(s.phase==='done'&&(mode==='solo'||now-s.finishedAt>10000))s=null;if(s?.phase==='waiting'&&!s.players.length)s=null;}
