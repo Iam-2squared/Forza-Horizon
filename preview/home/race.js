@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
 const fmt=ms=>{ms=Math.round(ms);return Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')};
-async function api(body){const r=await fetch('/api/race',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,course:3}),cache:'no-store'});if(r.status===401){location.replace('/login');throw Error('ログインが必要です')}const d=await r.json();if(!r.ok)throw Error(d.error||d.message||'通信に失敗しました');return d}
+async function api(body){const r=await fetch('/api/race',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,course:4}),cache:'no-store'});if(r.status===401){location.replace('/login');throw Error('ログインが必要です')}const d=await r.json();if(!r.ok)throw Error(d.error||d.message||'通信に失敗しました');return d}
 let active=null,opening=false;
 class Network{
  constructor(mode,car,snapshot){this.mode=mode;this.car=car;this.snapshot=snapshot;this.input={gas:false,brake:false,steer:0,drift:false,nitro:0};this.received=performance.now();this.offset=snapshot.now-this.received;this.targetOffset=this.offset;this.lastClock=snapshot.now;this.lastClockFrame=this.received;this.rtt=100;this.running=true;this.busy=false;this.failed=0;this.onupdate=null;this.onError=null;}
@@ -15,7 +15,7 @@ class Network{
 }
 class SoloReplay {
  constructor(id){this.id=id;this.runs=[];this.steps=0;this.batch=0;this.pending=[];this.busy=false;this.finished=false;this.canceled=false;this.error=null;this.result=null}
- record(input){if(this.error||this.canceled||this.finished)return;const flags=(input.gas?1:0)|(input.brake?2:0)|(input.drift?4:0),steer=Math.round(input.steer*1000),nitro=input.nitro;const last=this.runs.at(-1);if(last&&last[1]===flags&&last[2]===steer&&last[3]===nitro)last[0]++;else this.runs.push([1,flags,steer,nitro]);if(++this.steps===120)this.flush()}
+ record(input){if(this.error||this.canceled||this.finished)return;const flags=input.gas?1:0,steer=Math.round(input.steer*1000),nitro=input.nitro;const last=this.runs.at(-1);if(last&&last[1]===flags&&last[2]===steer&&last[3]===nitro)last[0]++;else this.runs.push([1,flags,steer,nitro]);if(++this.steps===120)this.flush()}
  flush(){if(!this.steps||this.error||this.canceled)return;this.pending.push({op:'soloInput',mode:'solo',id:this.id,batch:++this.batch,runs:this.runs});this.runs=[];this.steps=0;if(this.pending.length>30){this.fail('通信が長時間停止したため記録を保存できません');return}this.pump()}
  fail(message){this.error=message;this.pending=[];this.reject?.(Error(message))}
  async pump(){if(this.busy||this.error||this.canceled)return;this.busy=true;try{while(this.pending.length&&!this.canceled&&!this.error){const batch=this.pending[0];let r;for(let i=0;i<3;i++){try{r=await api(batch);break}catch(e){if(i===2)throw e;await new Promise(resolve=>setTimeout(resolve,400*(i+1)))}}if(this.canceled||this.error)break;if(r.ack!==batch.batch)throw Error('走行データの同期に失敗しました');this.pending.shift();this.result=r}if(this.finished&&!this.error&&!this.canceled){if(this.result?.done&&this.result.saved)this.resolve?.(this.result);else this.fail('完走記録を確認できませんでした')}}catch(e){this.fail(e.message)}finally{this.busy=false}}
