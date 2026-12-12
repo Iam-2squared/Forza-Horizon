@@ -10,7 +10,7 @@ export class CoastlineRace extends DurableObject {
  async ranking(member){const rows=this.sql.exec('SELECT member,name,ms,car,mode FROM best ORDER BY ms,member LIMIT 200').toArray();return {players:rows.map((x,i)=>({rank:i+1,name:x.name,ms:x.ms,car:specs[x.car].name,mode:x.mode,self:x.member===member}))}}
  make(mode,now){return {mode,id:crypto.randomUUID(),phase:'waiting',players:[],deadline:0,startAt:0,last:now,created:now}}
  find(s,member){return s.players.find(p=>p.member===member)}
- view(s,member,now){const ordered=s.players.filter(x=>!x.dnf).slice().sort((a,b)=>a.finishAt&&b.finishAt?a.finishAt-b.finishAt:a.finishAt?-1:b.finishAt?1:b.pose.s-a.pose.s||a.order-b.order);return {id:s.id,mode:s.mode,phase:s.phase,now,deadline:s.deadline,startAt:s.startAt,players:s.players.map(p=>({id:p.id,self:p.member===member,name:p.name,car:p.car,ready:p.ready,order:p.order,pose:p.pose,launchArmed:!!p.launchArmed,dnf:p.dnf,finished:!!p.finishAt,ms:p.ms||null,place:p.dnf?null:ordered.indexOf(p)+1})),done:s.phase==='done'}}
+ view(s,member,now){const ordered=s.players.filter(x=>!x.dnf).slice().sort((a,b)=>a.finishAt&&b.finishAt?a.finishAt-b.finishAt:a.finishAt?-1:b.finishAt?1:b.pose.s-a.pose.s||a.order-b.order);return {id:s.id,mode:s.mode,phase:s.phase,now,simAt:s.phase==='race'||s.phase==='done'?s.last:now,deadline:s.deadline,startAt:s.startAt,players:s.players.map(p=>({id:p.id,self:p.member===member,name:p.name,car:p.car,ready:p.ready,order:p.order,pose:p.pose,launchArmed:!!p.launchArmed,dnf:p.dnf,finished:!!p.finishAt,ms:p.ms||null,place:p.dnf?null:ordered.indexOf(p)+1})),done:s.phase==='done'}}
  async advance(s,now){
   if(s.phase==='waiting'){
    const old=s.players.length;s.players=s.players.filter(p=>now-p.seen<20000);
@@ -21,10 +21,10 @@ export class CoastlineRace extends DurableObject {
   if(s.phase==='count'&&now>=s.startAt){s.phase='race';for(const p of s.players){p.pose.launch=p.launchArmed&&p.input.gas&&s.startAt-p.inputAt<=1300?1.8:0;}}
   if(s.phase==='race'){
    for(const p of s.players)if(!p.finishAt&&!p.dnf&&now-p.seen>18000)p.dnf=true;
-   const end=Math.min(now,s.startAt+MAX_RACE),begin=Math.max(s.startAt,s.last,end-1500);
+   const begin=Math.max(s.startAt,s.last),end=Math.min(now,s.startAt+MAX_RACE,begin+2500);
    for(let t=begin;t+C.step*1000<=end+.00001;t+=C.step*1000){
     const active=s.players.filter(p=>!p.finishAt&&!p.dnf);
-    for(const p of active){const old=p.pose.s;physics(p.pose,t-p.inputAt>1200?neutral:p.input,C.step,specs[p.car]);if(!p.crossAt&&old<=0&&p.pose.s>=0)p.crossAt=t;if(p.pose.finished){p.finishAt=t+C.step*1000;p.ms=Math.max(1,Math.round(p.finishAt-(p.crossAt||s.startAt)));p.pose.elapsed=p.ms/1000;p.pose.v=0;}}
+    for(const p of active){const old=p.pose.s;physics(p.pose,t-p.inputAt>1200?{...neutral,nitro:p.pose.nitroSeq}:p.input,C.step,specs[p.car]);if(!p.crossAt&&old<=0&&p.pose.s>=0)p.crossAt=t;if(p.pose.finished){p.finishAt=t+C.step*1000;p.ms=Math.max(1,Math.round(p.finishAt-(p.crossAt||s.startAt)));p.pose.elapsed=p.ms/1000;p.pose.v=0;}}
     for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)collide(active[i].pose,active[j].pose);
     s.last=t+C.step*1000;
    }
