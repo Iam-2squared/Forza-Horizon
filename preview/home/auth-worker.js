@@ -38,13 +38,21 @@ export function createHandler(home,solo,presenceScript,raceScript){
    if(path==='/api/race'){
      if(req.headers.get('Origin')!==ORIGIN)return fail(403);
      const body=await readJson(req);if(!body)return fail(400);
-     const op=body.op;if(!['join','ready','tick','leave','ranking'].includes(op))return fail(400);
+     const op=body.op;if(!['join','ready','tick','leave','ranking','soloBegin','soloInput','soloLeave'].includes(op))return fail(400);
      const r=await session(req,env);if(r.status!==200)return fail(r.status===401?401:503);
      const member=r.value.member;
      if(body.course!==3)return json({error:'コースが更新されました。ページを再読み込みしてください。'},409);
      try{
        if(op==='ranking')return json(await env.RACE.getByName('leaderboard-v3').ranking(member.id));
        if(!['solo','world'].includes(body.mode))return fail(400);
+       if(['soloBegin','soloInput','soloLeave'].includes(op)){
+         if(body.mode!=='solo')return fail(400);
+         if(op==='soloBegin'&&(!Number.isInteger(body.car)||body.car<0||body.car>2))return fail(400);
+         if(op!=='soloBegin'&&(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/.test(body.id)))return fail(400);
+         if(op==='soloInput'&&(!Number.isInteger(body.batch)||body.batch<1||body.batch>29400||!Array.isArray(body.runs)||body.runs.length<1||body.runs.length>120))return fail(400);
+         const data=await env.RACE.getByName('solo-local-v3-'+member.id).command(member.id,member.name,op,body);
+         return json(data,data.error?409:200);
+       }
        if(op==='join'&&(!Number.isInteger(body.car)||body.car<0||body.car>2))return fail(400);
        if(op!=='join'&&(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/.test(body.id)))return fail(400);
        if(op==='ready'&&typeof body.ready!=='boolean')return fail(400);
