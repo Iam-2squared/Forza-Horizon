@@ -11,15 +11,23 @@ for(let i=0;i<=C.segments;i++){const p=shape(i/C.segments*TAU);if(i){const q=poi
 function track(s){s=wrap(s,length);let l=0,r=C.segments;while(r-l>1){const m=(l+r)>>1;if(points[m].s<=s)l=m;else r=m}const a=points[l],b=points[r],f=(s-a.s)/(b.s-a.s),t0=shape((l+f-.5)/C.segments*TAU),t1=shape((l+f+.5)/C.segments*TAU),d=Math.hypot(t1[0]-t0[0],t1[2]-t0[2]),tx=(t1[0]-t0[0])/d,tz=(t1[2]-t0[2])/d;return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),z:mix(a.z,b.z,f),tx,tz,rx:-tz,rz:tx,heading:Math.atan2(tx,tz)}}
 const specs=[{name:'Aero X1',color:[.80,.095,.045],top:54,acc:9.4,grip:1.0},{name:'Storm RS',color:[.035,.40,.72],top:52,acc:10.0,grip:1.12},{name:'Nova GT',color:[.85,.57,.095],top:56,acc:8.9,grip:.94}];
 // Independent world-space pose. Track used only for boundary collisions and signed progress.
-function initial(){const t=track(0);return {x:t.x,z:t.z,s:0,offset:0,index:0,v:0,heading:t.heading,slip:0,elapsed:0,drift:false,wall:false,finished:false,reverseHold:0,impact:0,contactAge:0}}
+function initial(){const t=track(0);return {x:t.x,z:t.z,s:0,offset:0,index:0,v:0,heading:t.heading,slip:0,elapsed:0,drift:false,wall:false,finished:false,reverseHold:0,impact:0,contactAge:0,nitro:0,boost:0,nitroSeq:0,nitroAge:0,launch:0}}
 function nearest(x,z,idx){let best=null;for(let d=-18;d<=18;d++){const i=wrap(idx+d,C.segments),a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,k=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1),px=a.x+dx*k,pz=a.z+dz*k,dist=(x-px)**2+(z-pz)**2;if(!best||dist<best.dist)best={dist,index:i,s:a.s+k*(b.s-a.s)}}const t=track(best.s);return {...best,t,offset:(x-t.x)*t.rx+(z-t.z)*t.rz}}
 function physics(p,input,dt,car){if(p.finished)return;
  const steer=clamp(input.steer,-1,1),gas=!!input.gas,brake=!!input.brake;
- const handbrake=!!input.drift&&p.v>7; p.drift=handbrake&&(Math.abs(steer)>.12||Math.abs(p.slip)>.12);
- if(brake&&!gas&&Math.abs(p.v)<.12)p.reverseHold+=dt;else if(!brake||gas)p.reverseHold=0;
- if(p.v<0||p.reverseHold>.38){p.v=clamp(p.v+(gas?11:brake?-5:3)*dt,-7,car.top);if(!gas&&!brake&&p.v>0)p.v=0}
- else{const accel=gas?car.acc*(1-.65*p.v/car.top):0,drag=.24+.0011*p.v*p.v;p.v=clamp(p.v+(accel-(brake?(p.drift?7.5:15):0)-drag-(handbrake?(p.drift?2.7:4.5):0))*dt,0,car.top)}
- const v=Math.abs(p.v),rate=Math.min(p.drift?2.45:1.95,v*.32,(p.drift?54:37)*car.grip/Math.max(5,v));
+ const seq=Math.max(p.nitroSeq,Math.min(p.nitroSeq+2,Number.isInteger(input.nitro)?input.nitro:p.nitroSeq));
+ for(let k=p.nitroSeq;k<seq;k++){if(p.boost===0&&p.nitro>=.05){p.boost=1;p.nitroAge=0}else if(p.boost===1){if(p.nitro>=.90&&p.nitroAge<=.40)p.boost=3;else if(p.nitroAge>=.35&&p.nitroAge<=.90)p.boost=2;else p.boost=1}}
+ p.nitroSeq=seq;
+ if(brake)p.boost=0;
+ const handbrake=!!input.drift&&p.v>7&&!p.boost; p.drift=handbrake&&(Math.abs(steer)>.12||Math.abs(p.slip)>.12);
+ if(p.drift&&!p.wall)p.nitro=clamp(p.nitro+dt*Math.abs(steer)*Math.min(1,p.v/22)*.16,0,1);
+ if(p.boost){p.nitroAge+=dt;p.nitro=Math.max(0,p.nitro-dt*[0,.13,.18,.29][p.boost]);if(p.nitro<=0)p.boost=0}
+ const extra=[0,5,9,17][p.boost]+(p.launch>0?13:0),top=car.top*(1+[0,.13,.21,.35][p.boost]);
+ p.launch=Math.max(0,p.launch-dt);
+ if(brake&&!gas&&!handbrake&&Math.abs(p.v)<.12)p.reverseHold+=dt;else if(!brake||gas)p.reverseHold=0;
+ if(p.v<0||p.reverseHold>.38){p.v=clamp(p.v+(gas?11:brake?-5:3)*dt,-7,Math.max(top,p.v));if(!gas&&!brake&&p.v>0)p.v=0}
+ else{const accel=(gas||p.boost?car.acc*Math.max(.15,1-.65*p.v/top):0)+extra,drag=.24+.0011*p.v*p.v,overspeed=Math.max(0,p.v-top)*1.6;p.v=clamp(p.v+(accel-(brake?(p.drift?3.2:15):0)-drag-overspeed-(handbrake?(p.drift?1.7:0):0))*dt,0,Math.max(top,p.v))}
+ const v=Math.abs(p.v),rate=Math.min(p.drift?2.15:1.75,v*.28,(p.drift?48:34)*car.grip/Math.max(5,v));
  p.heading=angle(p.heading-steer*rate*Math.sign(p.v)*dt);
  const slipTarget=p.drift?clamp(steer*Math.min(.72,v*.025)+p.slip*.22,-.82,.82):0;
  p.slip=mix(p.slip,slipTarget,1-Math.exp(-dt*(p.drift?3.8:6.5)));
