@@ -29,12 +29,30 @@ function loginPage(home){
  "const f=document.getElementById('login'),b=document.getElementById('submit'),m=document.getElementById('message'),p=document.getElementById('pin');f.addEventListener('submit',async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;b.textContent='認証中…';m.textContent='';try{const payload={cohortCode:document.getElementById('cohort').value,attendanceNumber:Number(document.getElementById('number').value),accountPin:p.value};p.value='';const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(payload)});const v=await r.json();if(r.ok&&v.ok){location.replace('/');return}m.textContent=v.message||'ログインできませんでした。';}catch{m.textContent='通信に失敗しました。再試行してください。'}finally{b.disabled=false;b.textContent='LOGIN';p.focus()}});"+
  '</script><script src="/presence.js" defer></script></body></html>';
 }
-export function createHandler(home,solo,presenceScript){
+export function createHandler(home,solo,presenceScript,raceScript){
  const login=loginPage(home);
  return {async fetch(req,env){
  const u=new URL(req.url),path=u.pathname,method=req.method;
  if(u.origin!==ORIGIN)return response('Not found',404);
  if(method==='POST'){
+   if(path==='/api/race'){
+     if(req.headers.get('Origin')!==ORIGIN)return fail(403);
+     const body=await readJson(req);if(!body)return fail(400);
+     const op=body.op;if(!['join','ready','tick','leave','ranking'].includes(op))return fail(400);
+     const r=await session(req,env);if(r.status!==200)return fail(r.status===401?401:503);
+     const member=r.value.member;
+     try{
+       if(op==='ranking')return json(await env.RACE.getByName('leaderboard-v1').ranking(member.id));
+       if(!['solo','world'].includes(body.mode))return fail(400);
+       if(op==='join'&&(!Number.isInteger(body.car)||body.car<0||body.car>2))return fail(400);
+       if(op!=='join'&&(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/.test(body.id)))return fail(400);
+       if(op==='ready'&&typeof body.ready!=='boolean')return fail(400);
+       if(op==='tick'&&(typeof body.gas!=='boolean'||typeof body.brake!=='boolean'||typeof body.steer!=='number'||!Number.isFinite(body.steer)||Math.abs(body.steer)>1))return fail(400);
+       const key=body.mode==='world'?'world-v1':'solo-v1-'+member.id;
+       const data=await env.RACE.getByName(key).command(member.id,member.name,op,body);
+       return json(data,data.error?409:200);
+     }catch{return fail(503)}
+   }
    if(!['/api/auth/login','/api/auth/logout'].includes(path))return response('Not found',404);
    if(req.headers.get('Origin')!==ORIGIN)return fail(403);
    const body=await readJson(req);if(!body)return fail(400);
@@ -59,10 +77,11 @@ export function createHandler(home,solo,presenceScript){
  if(method!=='GET')return response('Method not allowed',405);
  if(path==='/presence.js')return response(presenceScript,200,'text/javascript; charset=utf-8');
  if(path==='/api/presence/public'){try{return json(await env.PRESENCE.getByName('coastline').snapshot(false))}catch{return fail(503)}}
- if(!['/','/index.html','/login','/solo.js','/api/auth/session','/api/presence'].includes(path))return response('Not found',404);
+ if(!['/','/index.html','/login','/solo.js','/api/auth/session','/api/presence','/race.js'].includes(path))return response('Not found',404);
  const r=await session(req,env);
  if(path==='/api/presence'){if(r.status!==200)return fail(r.status===401?401:503);try{await recordPresence(env,cookie(req,SESSION),r.value.member);const data=await env.PRESENCE.getByName('coastline').snapshot(true);return json({count:data.count,players:data.players.map(p=>({name:p.name,self:p.id===r.value.member.id}))})}catch{return fail(503)}}
  if(path==='/api/auth/session')return r.status===200?json({ok:true,name:r.value.member.name}):fail(r.status===401?401:503,r.status===401?[cookieLine(SESSION,'',0)]:[]);
+ if(path==='/race.js')return r.status===200?response(raceScript,200,'text/javascript; charset=utf-8'):response('Unauthorized',r.status===401?401:503);
  if(path==='/solo.js')return r.status===200?response(solo,200,'text/javascript; charset=utf-8'):response('Unauthorized',r.status===401?401:503);
  if(r.status===200){if(path==='/login')return redirect('/');try{await recordPresence(env,cookie(req,SESSION),r.value.member)}catch{};return response(home.replace('__KGS_AUTH_NAME__',()=>escapeHtml(r.value.member.name)),200,'text/html; charset=utf-8')}
  if(r.status!==401)return response('KGS認証サービスに接続できません。再読み込みしてください。',503);
