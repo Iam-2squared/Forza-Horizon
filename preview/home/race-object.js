@@ -33,10 +33,11 @@ export class CoastlineRace extends DurableObject {
    if(s.players.every(p=>p.finishAt||p.dnf)){s.phase='done';s.finishedAt=now}
   }
  }
- async command(member,name,op,body){
+ command(member,name,op,body){const task=(this.queue||Promise.resolve()).then(()=>this.runCommand(member,name,op,body));this.queue=task.catch(()=>{});return task}
+ async runCommand(member,name,op,body){
   const now=Date.now(),mode=body.mode;let s=this.load();
   if(op==='join'){
-   if(s){await this.advance(s,now);if(s.phase==='done'&&(mode==='solo'||now-s.finishedAt>10000||!this.find(s,member)))s=null;if(s?.phase==='waiting'&&!s.players.length)s=null;}
+   if(s){await this.advance(s,now);if(s.phase==='done'&&(mode==='solo'||now-s.finishedAt>10000))s=null;if(s?.phase==='waiting'&&!s.players.length)s=null;}
    if(!s)s=this.make(mode,now);
    let p=this.find(s,member);
    if(p&&mode==='solo'&&s.phase!=='waiting'&&now-p.seen>2000){s=this.make(mode,now);p=null}
