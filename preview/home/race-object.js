@@ -48,12 +48,12 @@ export class CoastlineRace extends DurableObject {
   if(s.done||body.batch!==s.batch+1||now-s.created>300000)return {error:'走行データの順序または期限が無効です。'};
   let total=0,seq=s.lastNitro||0;
   for(const row of body.runs){
-   if(!Array.isArray(row)||row.length!==4||!row.every(Number.isInteger)||row[0]<1||row[0]>120||row[1]<0||row[1]>7||Math.abs(row[2])>1000||row[3]<seq||row[3]>10000)return {error:'無効な走行入力です。'};
+   if(!Array.isArray(row)||row.length!==4||!row.every(Number.isInteger)||row[0]<1||row[0]>120||row[1]<0||row[1]>1||Math.abs(row[2])>1000||row[3]<seq||row[3]>10000)return {error:'無効な走行入力です。'};
    total+=row[0];seq=row[3];
   }
   if(total<1||total>120||s.steps+total>29400||(s.steps+total)*C.step*1000>now-s.created+1000)return {error:'走行時間が無効です。'};
   for(const [count,flags,steer,nitro] of body.runs){
-   const input={gas:!!(flags&1),brake:!!(flags&2),drift:!!(flags&4),steer:steer/1000,nitro};
+   const input={gas:!!(flags&1),brake:false,drift:false,steer:steer/1000,nitro};
    for(let i=0;i<count&&!s.done;i++){
     if(s.steps<600){const left=5000-s.steps*C.step*1000;if(input.gas&&!s.gas)s.armed=left<=3200&&left>=1700;if(!input.gas)s.armed=false;s.gas=input.gas;s.steps++;if(s.steps===600)s.pose.launch=s.armed&&s.gas?1.8:0;}
     else{physics(s.pose,input,C.step,specs[s.car]);s.steps++;if(s.pose.finished){s.done=true;s.ms=Math.round(s.pose.elapsed*1000);}}
@@ -83,7 +83,7 @@ export class CoastlineRace extends DurableObject {
   if(op==='ready'&&s.phase==='waiting'){p.ready=body.ready;if(!p.ready)s.deadline=0;await this.advance(s,now)}
   if(op==='tick'&&['count','race'].includes(s.phase)&&!p.finishAt&&!p.dnf){
    if(s.phase==='count'){const left=s.startAt-now;if(body.gas&&!p.input.gas)p.launchArmed=left<=3200&&left>=1700;if(!body.gas)p.launchArmed=false;}
-   p.input={gas:body.gas,brake:body.brake,steer:clamp(body.steer,-1,1),drift:body.drift===true,nitro:Math.max(p.input.nitro||0,Math.min((p.input.nitro||0)+2,body.nitro||0))};p.inputAt=now
+   p.input={gas:body.gas,brake:false,steer:clamp(body.steer,-1,1),drift:false,nitro:Math.max(p.input.nitro||0,Math.min((p.input.nitro||0)+2,body.nitro||0))};p.inputAt=now
   }
   if(op==='leave'){if(s.phase==='waiting'){s.players=s.players.filter(x=>x!==p);s.deadline=0}else if(!p.finishAt){p.dnf=true;p.input=neutral}await this.advance(s,now)}
   this.save(s);return this.view(s,member,now);
