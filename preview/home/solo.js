@@ -9,8 +9,8 @@ function shape(t){const r=1+.13*Math.sin(3*t+.7)+.085*Math.cos(5*t)+.04*Math.sin
 let length=0;
 for(let i=0;i<=C.segments;i++){const p=shape(i/C.segments*TAU);if(i){const q=points[i-1];length+=Math.hypot(p[0]-q.x,p[2]-q.z)}points.push({x:p[0],y:p[1],z:p[2],s:length})}
 function mainTrack(s){s=wrap(s,length);let l=0,r=C.segments;while(r-l>1){const m=(l+r)>>1;if(points[m].s<=s)l=m;else r=m}const a=points[l],b=points[r],f=(s-a.s)/(b.s-a.s),t0=shape((l+f-.5)/C.segments*TAU),t1=shape((l+f+.5)/C.segments*TAU),d=Math.hypot(t1[0]-t0[0],t1[2]-t0[2]),tx=(t1[0]-t0[0])/d,tz=(t1[2]-t0[2])/d;return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),z:mix(a.z,b.z,f),tx,tz,rx:-tz,rz:tx,heading:Math.atan2(tx,tz)}}
-const BRANCH={start:850,end:1450,width:7};
-function branchCenter(s){const t=mainTrack(s),u=clamp((wrap(s,length)-BRANCH.start)/(BRANCH.end-BRANCH.start),0,1),env=Math.sin(Math.PI*u)**2,o=30*Math.sin(TAU*u)*env;return {x:t.x+t.rx*o,z:t.z+t.rz*o,y:t.y+15*env,env,o}}
+const BRANCH={start:450,end:1400,width:7};
+function branchCenter(s){const t=mainTrack(s),u=clamp((wrap(s,length)-BRANCH.start)/(BRANCH.end-BRANCH.start),0,1),ease=x=>{x=clamp(x,0,1);return x*x*(3-2*x)},env=ease((u-.12)/.22)*ease((.88-u)/.22),o=24*Math.sin(TAU*u)*ease(u/.09)*ease((1-u)/.09);return {x:t.x+t.rx*o,z:t.z+t.rz*o,y:t.y+15*env,env,o}}
 const branchPoints=points.map(p=>{const b=branchCenter(p.s===length?0:p.s);return {...b,s:p.s}});
 function track(s,route=0){if(!route)return mainTrack(s);const p=branchCenter(s),a=branchCenter(s-.4),b=branchCenter(s+.4),d=Math.hypot(b.x-a.x,b.z-a.z)||1,tx=(b.x-a.x)/d,tz=(b.z-a.z)/d;return {...p,tx,tz,rx:-tz,rz:tx,heading:Math.atan2(tx,tz)}}
 const specs=[{name:'Aero X1',color:[.80,.095,.045],top:54,acc:9.4,grip:1.0},{name:'Storm RS',color:[.035,.40,.72],top:52,acc:10.0,grip:1.12},{name:'Nova GT',color:[.85,.57,.095],top:56,acc:8.9,grip:.94}];
@@ -123,7 +123,7 @@ function renderer(canvas,car){
  function shadow(t,o,h,along,w,d){const p=at(t,o,h,along);const cc=[.17,.23,.18];world.quad(at(t,o-w/2,h,along-d/2),at(t,o+w/2,h,along-d/2),at(t,o+w/2+1.4,h,along+d/2+1.2),at(t,o-w/2+1.4,h,along+d/2+1.2),cc)}
  function marina(t,i){const o=-beachWidth(t.s||0)-20;const x=at(t,o,0),y=waterY+.2;world.box(x[0]-2,y,x[2]-10,4,.27,20,[.56,.42,.28]);for(let k=0;k<5;k++)world.box(x[0]-2,y-.8,x[2]-9+k*4,.25,1.6,.25,[.38,.29,.21]);for(let k=0;k<3;k++){const bx=x[0]+5+k*6,bz=x[2]-5+k*3;const z0=bz-3,z1=bz+3;world.quad([bx-1.1,y,z0],[bx+1.1,y,z0],[bx+.08,y,z1],[bx-.08,y,z1],[.94,.94,.87]);world.quad([bx-1.1,y,z0],[bx-.08,y,z1],[bx-.03,y-.53,bz],[bx-.8,y-.42,z0],[.67,.73,.75]);world.quad([bx+1.1,y,z0],[bx+.08,y,z1],[bx+.03,y-.53,bz],[bx+.8,y-.42,z0],[.65,.72,.76]);world.box(bx-.5,y,bz-1.9,1,.43,1.4,[.86,.91,.91]);world.box(bx-.035,y,bz,.07,5,.07,[.7,.72,.71]);world.tri([bx,y+4.8,bz],[bx,y+.55,bz],[bx,y+.55,bz+2.8],[.97,.96,.86])}}
  for(let i=0;i<C.segments;i++){const a=track(points[i].s),b=track(points[i+1].s),s=points[i].s,sb=points[i+1].s,v=(rand(i)-.5)*.015,wa=beachWidth(s),wb=beachWidth(sb);const resort=(s<250||s>length-180)||(s>650&&s<900),cliffs=s>1050&&s<1430;
-  const inland=(t,s)=>Q(t,42,3+Math.sin(s*.013)*1.8+Math.sin(s*.028)*.7);world.quad(Q(a,25,-.5),Q(b,25,-.5),inland(b,sb),inland(a,s),[.29+v,.40+v,.22]);world.tri(inland(a,s),inland(b,sb),[0,1,0],[.27,.39,.23]);
+  const inland=(t,s)=>Q(t,42,s>BRANCH.start-40&&s<BRANCH.end+40?-1.5:3+Math.sin(s*.013)*1.8+Math.sin(s*.028)*.7);world.quad(Q(a,25,-.5),Q(b,25,-.5),inland(b,sb),inland(a,s),[.29+v,.40+v,.22]);world.tri(inland(a,s),inland(b,sb),[0,1,0],[.27,.39,.23]);
   sideStrip(a,b,7.5,25,-.35,[.28+v,.46+v,.21]);
   sideStrip(a,b,-7.5,-10.5,-.30,resort?[.57,.55,.50]:[.30,.46,.23]);
   const shoreA=10.5+wa,shoreB=10.5+wb;
@@ -139,8 +139,8 @@ function renderer(canvas,car){
   if(Math.abs(angle(track(s+12).heading-a.heading))>.12&&Math.floor(s/24)%3!==0){for(const o of [-2.5,2.5])for(const d of [-.72,.72])strip(a,b,o+d-.07,o+d+.07,.012,[.145+v,.151+v,.157+v]);}
   if(resort){sideStrip(a,b,7.5,10.4,-.12,[.65,.64,.59]);sideStrip(a,b,10.15,10.4,-.09,[.80,.77,.67]);if(i%2===0){sideStrip(a,b,8.35,8.39,-.105,[.43,.43,.40]);sideStrip(a,b,9.35,9.39,-.105,[.43,.43,.40])}if(i%3===0)world.quad(Q(a,7.6,-.095),Q(a,10.12,-.095),Q(track(s+.045),10.12,-.095),Q(track(s+.045),7.6,-.095),[.43,.43,.40])}
   // Continuous guard rail with spaced supports.
-  const p=Q(a,-8.1,.02),q=Q(b,-8.1,.02);world.quad([p[0],p[1]+.69,p[2]],[q[0],q[1]+.69,q[2]],[q[0],q[1]+.93,q[2]],[p[0],p[1]+.93,p[2]],[.71,.74,.73]);
-  if(i%3===0)world.box(p[0]-.07,p[1],p[2]-.07,.14,.89,.14,[.51,.56,.55]);
+  const p=Q(a,-8.1,.02),q=Q(b,-8.1,.02);if(!(s>BRANCH.end-125&&s<BRANCH.end+8))world.quad([p[0],p[1]+.69,p[2]],[q[0],q[1]+.69,q[2]],[q[0],q[1]+.93,q[2]],[p[0],p[1]+.93,p[2]],[.71,.74,.73]);
+  if(i%3===0&&!(s>BRANCH.end-125&&s<BRANCH.end+8))world.box(p[0]-.07,p[1],p[2]-.07,.14,.89,.14,[.51,.56,.55]);
   if(s>BRANCH.start-30&&s<BRANCH.end+30)continue;
   if(i%13===0&&!resort){palm(a,12.5+rand(i)*5,-.30,i);shadow(a,14,-.28,1,2.5,3)}
   if(!resort&&i%9===2){shrub(a,10.2+rand(i)*3,i);shrub(a,19+rand(i)*4,i+11)}
@@ -158,7 +158,7 @@ function renderer(canvas,car){
  }
  for(let k=0;k<20;k++){const a=track(0),b=track(1.8),l=-10+k,r=l+1;strip(a,b,l,r,.04,k%2?[.10,.12,.13]:[.96,.96,.92])}
  // Elevated alternate deck, visible supports, lane markings and entry signs.
- for(let i=0;i<C.segments;i++){const s=points[i].s,e=points[i+1].s;if(s<BRANCH.start||e>BRANCH.end)continue;const a=track(s,1),b=track(e,1),w=mix(C.halfWidth,BRANCH.width,Math.min(1,a.env*4)),v=mix(C.halfWidth,BRANCH.width,Math.min(1,b.env*4));if(a.env<.003&&b.env<.003)continue;const A=P(a,-w,.07),B=P(a,w,.07),D=P(b,-v,.07),E=P(b,v,.07);world.quad(A,B,E,D,[.22,.23,.25]);for(const side of [-1,1]){const x=P(a,w*side,.07),y=P(b,v*side,.07);world.quad(x,y,[y[0],y[1]-.65,y[2]],[x[0],x[1]-.65,x[2]],[.54,.55,.55]);if(a.env>.20){world.quad(P(a,side*w,.12),P(b,side*v,.12),P(b,side*v,.98),P(a,side*w,.98),[.63,.65,.64]);strip(a,b,side*(BRANCH.width-.45)-.08,side*(BRANCH.width-.45)+.08,.10,[.92,.93,.88]);}}if(Math.floor(s/8)%2===0)strip(a,b,-.10,.10,.11,[.95,.90,.68]);if(i%18===0&&a.env>.5&&Math.abs(a.o)>14){const h=Math.max(1,a.y+6.8);world.box(a.x-.8,-7,a.z-.8,1.6,h,1.6,[.61,.62,.60]);world.box(a.x-2,a.y-.7,a.z-1,4,.6,2,[.65,.66,.64])}}
+ for(let i=0;i<C.segments;i++){const s=points[i].s,e=points[i+1].s;if(s<BRANCH.start||e>BRANCH.end)continue;const a=track(s,1),b=track(e,1),w=mix(C.halfWidth,BRANCH.width,Math.min(1,a.env*4)),v=mix(C.halfWidth,BRANCH.width,Math.min(1,b.env*4));if(a.env<.003&&b.env<.003&&Math.abs(a.o)<.25&&Math.abs(b.o)<.25)continue;const A=P(a,-w,.07),B=P(a,w,.07),D=P(b,-v,.07),E=P(b,v,.07);world.quad(A,B,E,D,[.22,.23,.25]);for(const side of [-1,1]){const x=P(a,w*side,.07),y=P(b,v*side,.07);world.quad(x,y,[y[0],y[1]-.65,y[2]],[x[0],x[1]-.65,x[2]],[.54,.55,.55]);if(a.env>.20){world.quad(P(a,side*w,.12),P(b,side*v,.12),P(b,side*v,.98),P(a,side*w,.98),[.63,.65,.64]);strip(a,b,side*(BRANCH.width-.45)-.08,side*(BRANCH.width-.45)+.08,.10,[.92,.93,.88]);}}if(Math.floor(s/8)%2===0)strip(a,b,-.10,.10,.11,[.95,.90,.68]);if(i%18===0&&a.env>.5&&Math.abs(a.o)>14){const h=Math.max(1,a.y+6.8);world.box(a.x-.8,-7,a.z-.8,1.6,h,1.6,[.61,.62,.60]);world.box(a.x-2,a.y-.7,a.z-1,4,.6,2,[.65,.66,.64])}}
  for(const q of [BRANCH.start-30,BRANCH.end+10]){const t=track(q);for(const side of [-1,1])localBox(t,side*7.6,0,0,.28,6.4,.28,[.63,.66,.66]);localBox(t,0,5.4,0,20,1.15,.32,[.045,.35,.29]);for(const side of [-1,1]){const x=side*4.7;world.tri(at(t,x-.7,5.72,-.18),at(t,x+.7,5.72,-.18),at(t,x,6.20,-.18),[.96,.97,.91]);}}
  // Layered inland hills.
  for(let j=0;j<14;j++){const a=j*TAU/14,rad=64+(j%3)*12,x=Math.cos(a)*rad,z=Math.sin(a)*rad,h=23+(j%5)*9;blob(x,1,z,43+rand(j)*15,h,41+rand(j+3)*13,j+500,[.28,.42,.24])}
