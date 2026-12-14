@@ -9,8 +9,8 @@ function shape(t){const r=1+.13*Math.sin(3*t+.7)+.085*Math.cos(5*t)+.04*Math.sin
 let length=0;
 for(let i=0;i<=C.segments;i++){const p=shape(i/C.segments*TAU);if(i){const q=points[i-1];length+=Math.hypot(p[0]-q.x,p[2]-q.z)}points.push({x:p[0],y:p[1],z:p[2],s:length})}
 function mainTrack(s){s=wrap(s,length);let l=0,r=C.segments;while(r-l>1){const m=(l+r)>>1;if(points[m].s<=s)l=m;else r=m}const a=points[l],b=points[r],f=(s-a.s)/(b.s-a.s),t0=shape((l+f-.5)/C.segments*TAU),t1=shape((l+f+.5)/C.segments*TAU),d=Math.hypot(t1[0]-t0[0],t1[2]-t0[2]),tx=(t1[0]-t0[0])/d,tz=(t1[2]-t0[2])/d;return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),z:mix(a.z,b.z,f),tx,tz,rx:-tz,rz:tx,heading:Math.atan2(tx,tz)}}
-const BRANCH={start:330,end:730,width:7};
-function branchCenter(s){const t=mainTrack(s),u=clamp((wrap(s,length)-BRANCH.start)/(BRANCH.end-BRANCH.start),0,1),env=Math.sin(Math.PI*u)**2,o=58*Math.sin(TAU*u)*env;return {x:t.x+t.rx*o,z:t.z+t.rz*o,y:t.y+15*env,env,o}}
+const BRANCH={start:850,end:1450,width:7};
+function branchCenter(s){const t=mainTrack(s),u=clamp((wrap(s,length)-BRANCH.start)/(BRANCH.end-BRANCH.start),0,1),env=Math.sin(Math.PI*u)**2,o=30*Math.sin(TAU*u)*env;return {x:t.x+t.rx*o,z:t.z+t.rz*o,y:t.y+15*env,env,o}}
 const branchPoints=points.map(p=>{const b=branchCenter(p.s===length?0:p.s);return {...b,s:p.s}});
 function track(s,route=0){if(!route)return mainTrack(s);const p=branchCenter(s),a=branchCenter(s-.4),b=branchCenter(s+.4),d=Math.hypot(b.x-a.x,b.z-a.z)||1,tx=(b.x-a.x)/d,tz=(b.z-a.z)/d;return {...p,tx,tz,rx:-tz,rz:tx,heading:Math.atan2(tx,tz)}}
 const specs=[{name:'Aero X1',color:[.80,.095,.045],top:54,acc:9.4,grip:1.0},{name:'Storm RS',color:[.035,.40,.72],top:52,acc:10.0,grip:1.12},{name:'Nova GT',color:[.85,.57,.095],top:56,acc:8.9,grip:.94}];
