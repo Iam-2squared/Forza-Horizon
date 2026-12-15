@@ -44,7 +44,7 @@ function physics(p,input,dt,car){if(p.finished)return;
  const load=clamp(v*Math.abs(p.yawRate)/Math.max(1,car.grip*29),0,1.8);
  const driftTarget=clamp(steer*Math.min(.74,v*.024)*(.55+.45*Math.min(1,load))+p.slip*.17,-.82,.82);
  const slipTarget=p.drift?driftTarget:clamp(steer*load*.035,-.065,.065);
- const recovery=(p.drift?3.6:7.5)*car.grip*(gas?1:1.30);
+ const recovery=(p.wall||p.contactAge>0?2.1:p.drift?3.6:7.5)*car.grip*(gas?1:1.30);
  p.slip=mix(p.slip,slipTarget,1-Math.exp(-dt*recovery));p.tireSlip=Math.abs(p.slip)*v;
  const move=p.heading+p.slip,nx=p.x+Math.sin(move)*p.v*dt,nz=p.z+Math.cos(move)*p.v*dt;
  const n=nearest(nx,nz,p.index),side=Math.sign(n.offset)||1,ox=n.t.rx*side,oz=n.t.rz*side;
@@ -56,15 +56,22 @@ function physics(p,input,dt,car){if(p.finished)return;
  if(p.wall){
    const vx=Math.sin(move)*p.v,vz=Math.cos(move)*p.v;
    const normal=Math.max(0,vx*ox+vz*oz),severity=clamp(normal/Math.max(1,v),0,1),fresh=p.contactAge<=0;
-   const friction=fresh?1-.035-.13*severity:Math.exp(-.65*dt),bounce=fresh?.22:.035;
-   const ux=(vx-normal*ox)*friction-normal*ox*bounce,uz=(vz-normal*oz)*friction-normal*oz*bounce;
+   // Dissipative contact: the wall absorbs almost all normal kinetic energy.
+   // Coulomb friction subtracts tangential speed in proportion to the normal impulse.
+   const signedNormal=vx*ox+vz*oz,tx=vx-signedNormal*ox,tz=vz-signedNormal*oz,tangent=Math.hypot(tx,tz);
+   const bounce=fresh?mix(.035,.012,severity):0;
+   const loss=(fresh?.29:.18)*normal+(fresh?.12:1.35*dt);
+   const friction=tangent>1e-6?Math.max(0,1-loss/tangent):0;
+   const rebound=normal*bounce<.65?0:normal*bounce;
+   const inward=Math.min(0,signedNormal)-rebound;
+   const ux=tx*friction+inward*ox,uz=tz*friction+inward*oz;
    const o=side*(limit-.025);p.x=n.t.x+n.t.rx*o;p.z=n.t.z+n.t.rz*o;p.offset=o;
    if(normal>.45&&fresh){const strength=clamp(normal/24,0,1);p.impact=strength;p.contactAge=.16;p.impactSeq=(p.impactSeq||0)+1;p.impactSide=side;p.impactX=p.x+ox*support;p.impactZ=p.z+oz*support;
      // Off-centre contact produces angular momentum rather than an instantaneous heading snap.
      const lx=forwardX*2.10*clamp(frontDot*4,-1,1)+rightX*1.05*clamp(rightDot*4,-1,1),lz=forwardZ*2.10*clamp(frontDot*4,-1,1)+rightZ*1.05*clamp(rightDot*4,-1,1);
-     p.impactYaw=clamp(p.impactYaw+(lz*(-ox)-lx*(-oz))*normal*.24,-2.2,2.2);
+     p.impactYaw=clamp(p.impactYaw*.45+(lz*(-ox)-lx*(-oz))*normal*.055,-.72,.72);
    }
-   setVelocity(p,ux,uz);
+   if(Math.hypot(ux,uz)<.65){p.v=0;p.slip=0;p.yawRate*=.35;p.impactYaw*=.40}else setVelocity(p,ux,uz);
  }else{p.x=nx;p.z=nz;p.offset=n.offset}
  p.index=n.index;
  let delta=wrap(n.s-wrap(p.s,length)+length/2,length)-length/2;
