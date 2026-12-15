@@ -1,7 +1,7 @@
 (()=>{'use strict';
 const $=id=>document.getElementById(id);
 const fmt=ms=>{ms=Math.round(ms);return Math.floor(ms/60000)+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')};
-async function api(body){const r=await fetch('/api/race',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,course:8}),cache:'no-store'});if(r.status===401){location.replace('/login');throw Error('ログインが必要です')}const d=await r.json();if(!r.ok)throw Error(d.error||d.message||'通信に失敗しました');return d}
+async function api(body){const r=await fetch('/api/race',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,course:9}),cache:'no-store'});if(r.status===401){location.replace('/login');throw Error('ログインが必要です')}const d=await r.json();if(!r.ok)throw Error(d.error||d.message||'通信に失敗しました');return d}
 let active=null,opening=false;
 class Network{
  constructor(mode,car,snapshot){this.mode=mode;this.car=car;this.snapshot=snapshot;this.input={gas:false,brake:false,steer:0,drift:false,nitro:0};this.received=performance.now();this.offset=snapshot.now-this.received;this.targetOffset=this.offset;this.lastClock=snapshot.now;this.lastClockFrame=this.received;this.rtt=100;this.running=true;this.busy=false;this.failed=0;this.onupdate=null;this.onError=null;}
