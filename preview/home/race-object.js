@@ -25,7 +25,7 @@ export class CoastlineRace extends DurableObject {
    for(let t=begin;t+C.step*1000<=end+.00001;t+=C.step*1000){
     const active=s.players.filter(p=>!p.finishAt&&!p.dnf);
     for(const p of active){const old=p.pose.s;physics(p.pose,t-p.inputAt>1200?{...neutral,nitro:p.pose.nitroSeq}:p.input,C.step,specs[p.car]);if(!p.crossAt&&old<=0&&p.pose.s>=0)p.crossAt=t;if(p.pose.finished){p.finishAt=t+C.step*1000;p.ms=Math.max(1,Math.round(p.finishAt-(p.crossAt||s.startAt)));p.pose.elapsed=p.ms/1000;p.pose.v=0;}}
-    for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)collide(active[i].pose,active[j].pose);
+    for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)collide(active[i].pose,active[j].pose,specs[active[i].car],specs[active[j].car]);
     s.last=t+C.step*1000;
    }
    for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v3').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
