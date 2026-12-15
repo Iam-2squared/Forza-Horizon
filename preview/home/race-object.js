@@ -28,7 +28,7 @@ export class CoastlineRace extends DurableObject {
     for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)collide(active[i].pose,active[j].pose);
     s.last=t+C.step*1000;
    }
-   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v5').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
+   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v6').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
    if(now>=s.startAt+MAX_RACE)for(const p of s.players)if(!p.finishAt)p.dnf=true;
    if(s.players.every(p=>p.finishAt||p.dnf)){s.phase='done';s.finishedAt=now}
   }
@@ -79,7 +79,7 @@ export class CoastlineRace extends DurableObject {
    }
   }
   s.lastNitro=seq;s.batch=body.batch;
-  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v5').best(member,name,s.ms,s.car,'solo');s.saved=true}}
+  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v6').best(member,name,s.ms,s.car,'solo');s.saved=true}}
   this.save(s);return reply();
  }
  async runCommand(member,name,op,body){
