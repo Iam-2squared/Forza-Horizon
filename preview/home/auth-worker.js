@@ -3,7 +3,7 @@ const SESSION='__Host-coastline_session',DEVICE='__Host-coastline_device';
 const TOKEN=/^[A-Za-z0-9_-]{43}$/;
 const ORIGIN='https://coastline-gt-home-preview.yosuke-gw.workers.dev';
 const KGS='https://kgs01.yosuke-gw.workers.dev';
-const CSP="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' wss://coastline-gt-home-preview.yosuke-gw.workers.dev; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 function cookie(req,name){const values=(req.headers.get('cookie')||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'=')).map(s=>s.slice(name.length+1));return values.length===1&&TOKEN.test(values[0])?values[0]:null}
 function cookieLine(name,value,maxAge){return name+'='+value+'; Path=/; Max-Age='+maxAge+'; Secure; HttpOnly; SameSite=Lax'}
 function randomToken(){return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
@@ -34,6 +34,12 @@ export function createHandler(home,solo,presenceScript,raceScript){
  return {async fetch(req,env){
  const u=new URL(req.url),path=u.pathname,method=req.method;
  if(u.origin!==ORIGIN)return response('Not found',404);
+ if(method==='GET'&&path==='/api/race/socket'){
+   if(req.headers.get('Origin')!==ORIGIN||req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return fail(403);
+   const id=u.searchParams.get('id');if(!id||!/^[0-9a-f-]{36}$/.test(id)||u.searchParams.get('course')!=='9')return fail(400);
+   const r=await session(req,env);if(r.status!==200)return fail(r.status===401?401:503);
+   try{return await env.RACE.getByName('world-v9').fetch(new Request('https://room.internal/socket',{headers:{Upgrade:'websocket','x-cg-member':r.value.member.id,'x-cg-room':id,'x-cg-expires':String(Math.min(Date.parse(r.value.expiresAt),Date.now()+90000))}}))}catch{return fail(503)}
+ }
  if(method==='POST'){
    if(path==='/api/race'){
      if(req.headers.get('Origin')!==ORIGIN)return fail(403);
