@@ -28,30 +28,11 @@ export class CoastlineRace extends DurableObject {
     for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)collide(active[i].pose,active[j].pose);
     s.last=t+C.step*1000;
    }
-   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v6').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
+   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v3').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
    if(now>=s.startAt+MAX_RACE)for(const p of s.players)if(!p.finishAt)p.dnf=true;
    if(s.players.every(p=>p.finishAt||p.dnf)){s.phase='done';s.finishedAt=now}
   }
  }
- async fetch(req){
-  const member=req.headers.get('x-cg-member'),name=decodeURIComponent(req.headers.get('x-cg-name')||''),id=req.headers.get('x-cg-room'),expires=Number(req.headers.get('x-cg-expires'));
-  if(req.headers.get('Upgrade')?.toLowerCase()!=='websocket'||!member||!id||!Number.isFinite(expires)||expires<=Date.now())return new Response('Forbidden',{status:403});
-  const s=this.load();if(!s||s.id!==id||!this.find(s,member))return new Response('Not in room',{status:409});
-  for(const old of this.ctx.getWebSockets(member))try{old.close(1000,'Reconnected')}catch{}
-  const pair=new WebSocketPair();const [client,server]=Object.values(pair);this.ctx.acceptWebSocket(server,[member]);server.serializeAttachment({member,name,id,expires,last:0});
-  return new Response(null,{status:101,webSocket:client});
- }
- async webSocketMessage(ws,message){
-  const a=ws.deserializeAttachment(),now=Date.now();if(!a||now>=a.expires){ws.close(1000,'Reauthenticate');return}
-  if(typeof message!=='string'||message.length>1024){ws.close(1008,'Invalid input');return}
-  if(now-a.last<40)return;
-  let d;try{d=JSON.parse(message)}catch{ws.close(1008,'Invalid input');return}
-  if(!d||typeof d.gas!=='boolean'||typeof d.steer!=='number'||!Number.isFinite(d.steer)||Math.abs(d.steer)>1||!Number.isInteger(d.nitro)||d.nitro<0||d.nitro>10000||!Number.isFinite(d.sent)){ws.close(1008,'Invalid input');return}
-  a.last=now;ws.serializeAttachment(a);
-  try{const s=await this.command(a.member,a.name,'tick',{id:a.id,mode:'world',gas:d.gas,steer:d.steer,nitro:d.nitro,brake:false,drift:false});ws.send(JSON.stringify({sent:d.sent,snapshot:s}));if(s.error)ws.close(1000,'Room ended')}catch{try{ws.close(1011,'Race unavailable')}catch{}}
- }
- async webSocketClose(ws,code,reason){try{ws.close(code,reason)}catch{}}
- async webSocketError(ws){try{ws.close(1011,'Connection error')}catch{}}
  command(member,name,op,body){const task=(this.queue||Promise.resolve()).then(()=>this.runCommand(member,name,op,body));this.queue=task.catch(()=>{});return task}
  async replay(member,name,op,body,now){
   let s=this.load();
@@ -79,7 +60,7 @@ export class CoastlineRace extends DurableObject {
    }
   }
   s.lastNitro=seq;s.batch=body.batch;
-  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v6').best(member,name,s.ms,s.car,'solo');s.saved=true}}
+  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v3').best(member,name,s.ms,s.car,'solo');s.saved=true}}
   this.save(s);return reply();
  }
  async runCommand(member,name,op,body){
