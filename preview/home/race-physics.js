@@ -44,7 +44,7 @@ function physics(p,input,dt,car){if(p.finished)return;
  const load=clamp(v*Math.abs(p.yawRate)/Math.max(1,car.grip*29),0,1.8);
  const driftTarget=clamp(steer*Math.min(.74,v*.024)*(.55+.45*Math.min(1,load))+p.slip*.17,-.82,.82);
  const slipTarget=p.drift?driftTarget:clamp(steer*load*.035,-.065,.065);
- const recovery=(p.drift?3.6:7.5)*car.grip*(gas?1:1.30);
+ const recovery=(p.wall||p.contactAge>0?2.1:p.drift?3.6:7.5)*car.grip*(gas?1:1.30);
  p.slip=mix(p.slip,slipTarget,1-Math.exp(-dt*recovery));p.tireSlip=Math.abs(p.slip)*v;
  const move=p.heading+p.slip,nx=p.x+Math.sin(move)*p.v*dt,nz=p.z+Math.cos(move)*p.v*dt;
  const n=nearest(nx,nz,p.index),side=Math.sign(n.offset)||1,ox=n.t.rx*side,oz=n.t.rz*side;
@@ -56,15 +56,22 @@ function physics(p,input,dt,car){if(p.finished)return;
  if(p.wall){
    const vx=Math.sin(move)*p.v,vz=Math.cos(move)*p.v;
    const normal=Math.max(0,vx*ox+vz*oz),severity=clamp(normal/Math.max(1,v),0,1),fresh=p.contactAge<=0;
-   const friction=fresh?1-.035-.13*severity:Math.exp(-.65*dt),bounce=fresh?.22:.035;
-   const ux=(vx-normal*ox)*friction-normal*ox*bounce,uz=(vz-normal*oz)*friction-normal*oz*bounce;
+   // Dissipative contact: the wall absorbs almost all normal kinetic energy.
+   // Coulomb friction subtracts tangential speed in proportion to the normal impulse.
+   const signedNormal=vx*ox+vz*oz,tx=vx-signedNormal*ox,tz=vz-signedNormal*oz,tangent=Math.hypot(tx,tz);
+   const bounce=fresh?mix(.035,.012,severity):0;
+   const loss=(fresh?.29:.18)*normal+(fresh?.12:1.35*dt);
+   const friction=tangent>1e-6?Math.max(0,1-loss/tangent):0;
+   const rebound=normal*bounce<.65?0:normal*bounce;
+   const inward=Math.min(0,signedNormal)-rebound;
+   const ux=tx*friction+inward*ox,uz=tz*friction+inward*oz;
    const o=side*(limit-.025);p.x=n.t.x+n.t.rx*o;p.z=n.t.z+n.t.rz*o;p.offset=o;
    if(normal>.45&&fresh){const strength=clamp(normal/24,0,1);p.impact=strength;p.contactAge=.16;p.impactSeq=(p.impactSeq||0)+1;p.impactSide=side;p.impactX=p.x+ox*support;p.impactZ=p.z+oz*support;
      // Off-centre contact produces angular momentum rather than an instantaneous heading snap.
      const lx=forwardX*2.10*clamp(frontDot*4,-1,1)+rightX*1.05*clamp(rightDot*4,-1,1),lz=forwardZ*2.10*clamp(frontDot*4,-1,1)+rightZ*1.05*clamp(rightDot*4,-1,1);
-     p.impactYaw=clamp(p.impactYaw+(lz*(-ox)-lx*(-oz))*normal*.24,-2.2,2.2);
+     p.impactYaw=clamp(p.impactYaw*.45+(lz*(-ox)-lx*(-oz))*normal*.055,-.72,.72);
    }
-   setVelocity(p,ux,uz);
+   if(Math.hypot(ux,uz)<.65){p.v=0;p.slip=0;p.yawRate*=.35;p.impactYaw*=.40}else setVelocity(p,ux,uz);
  }else{p.x=nx;p.z=nz;p.offset=n.offset}
  p.index=n.index;
  let delta=wrap(n.s-wrap(p.s,length)+length/2,length)-length/2;
@@ -84,16 +91,16 @@ function collide(a,b,carA=specs[0],carB=specs[0]){
  let overlap=Infinity,n;
  for(const axis of [...A,...B]){const signed=dx*axis[0]+dz*axis[1],penetration=radius(A,axis)+radius(B,axis)-Math.abs(signed);if(penetration<=0)return false;if(penetration<overlap){overlap=penetration;n=axis.map(v=>v*(signed<0?-1:1))}}
  const [nx,nz]=n,ma=carA.mass||1430,mb=carB.mass||1430,ia=1/ma,ib=1/mb,invI=m=>12/(m*(4.2**2+2.1**2)),iA=invI(ma),iB=invI(mb);
- const correction=Math.min(.45,Math.max(0,overlap-.015)*.74)/(ia+ib);
+ const correction=Math.min(.14,Math.max(0,overlap-.025)*.48)/(ia+ib);
  function separate(p,sign,im){const k=nearest(p.x+nx*correction*sign*im,p.z+nz*correction*sign*im,p.index),lim=C.halfWidth-radius(axes(p),[k.t.rx,k.t.rz])-.03,o=clamp(k.offset,-lim,lim);p.x=k.t.x+k.t.rx*o;p.z=k.t.z+k.t.rz*o;p.offset=o;p.index=k.index;const ds=wrap(k.s-wrap(p.s,length)+length/2,length)-length/2;if(Math.abs(ds)<3)p.s+=ds}
  const support=(basis,normal)=>[0,1].reduce((v,k)=>{const d=dot(basis[k],normal);return [v[0]+basis[k][0]*half[k]*clamp(d*5,-1,1),v[1]+basis[k][1]*half[k]*clamp(d*5,-1,1)]},[0,0]);
  const ra=support(A,n),rb=support(B,[-nx,-nz]),cross=(r,k)=>r[1]*k[0]-r[0]*k[1],velocity=(p,r)=>[Math.sin(p.heading+p.slip)*p.v+(p.impactYaw||0)*r[1],Math.cos(p.heading+p.slip)*p.v-(p.impactYaw||0)*r[0]];
  const va=velocity(a,ra),vb=velocity(b,rb),rel=[va[0]-vb[0],va[1]-vb[1]],closing=dot(rel,n);
  separate(a,-1,ia);separate(b,1,ib);if(closing<=.015)return true;
- const an=cross(ra,n),bn=cross(rb,n),j=closing*(1+(closing>2?.18:.02))/(ia+ib+an*an*iA+bn*bn*iB);
- const tangent=[-nz,nx],at=cross(ra,tangent),bt=cross(rb,tangent),jt=clamp(dot(rel,tangent)/(ia+ib+at*at*iA+bt*bt*iB),-.28*j,.28*j);
+ const an=cross(ra,n),bn=cross(rb,n),j=closing*(1+(closing>2?.035:0))/(ia+ib+an*an*iA+bn*bn*iB);
+ const tangent=[-nz,nx],at=cross(ra,tangent),bt=cross(rb,tangent),jt=clamp(dot(rel,tangent)/(ia+ib+at*at*iA+bt*bt*iB),-.22*j,.22*j);
  const impulse=[j*nx+jt*tangent[0],j*nz+jt*tangent[1]];
- function apply(p,im,ii,r,sign){const vx=Math.sin(p.heading+p.slip)*p.v+sign*impulse[0]*im,vz=Math.cos(p.heading+p.slip)*p.v+sign*impulse[1]*im;setVelocity(p,vx,vz);p.impactYaw=clamp((p.impactYaw||0)+sign*cross(r,impulse)*ii,-2.6,2.6);if(closing>1.2&&p.contactAge<=0){p.impact=clamp(closing/23,0,1);p.contactAge=.14;p.impactSeq=(p.impactSeq||0)+1;p.impactX=p.x+r[0];p.impactZ=p.z+r[1];p.impactSide=Math.sign(dot(r,axes(p)[1]))}}
+ function apply(p,im,ii,r,sign){const vx=Math.sin(p.heading+p.slip)*p.v+sign*impulse[0]*im,vz=Math.cos(p.heading+p.slip)*p.v+sign*impulse[1]*im;setVelocity(p,vx,vz);p.impactYaw=clamp((p.impactYaw||0)*.85+sign*cross(r,impulse)*ii*.55,-1.05,1.05);if(closing>1.2&&p.contactAge<=0){p.impact=clamp(closing/23,0,1);p.contactAge=.14;p.impactSeq=(p.impactSeq||0)+1;p.impactX=p.x+r[0];p.impactZ=p.z+r[1];p.impactSide=Math.sign(dot(r,axes(p)[1]))}}
  apply(a,ia,iA,ra,-1);apply(b,ib,iB,rb,1);return true;
 }
 export {C,length,track,points,specs,initial,physics,grid,collide,angle,clamp};
