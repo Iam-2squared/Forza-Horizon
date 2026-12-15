@@ -82,7 +82,6 @@ function physics(p,input,dt,car){if(p.finished)return;
 
 function setVelocity(p,x,z){const mag=Math.hypot(x,z);if(mag<.06){p.v=0;p.slip=0;return}let h=Math.atan2(x,z),sgn=1;if(Math.abs(angle(h-p.heading))>Math.PI/2){sgn=-1;h=angle(h+Math.PI)}p.v=mag*sgn;p.slip=angle(h-p.heading)}
 
-function grid(index){const s=-Math.floor(index/4)*7.5-(index%4)*.55,t=track(s),o=[-7.5,-2.5,2.5,7.5][index%4];const n=nearest(t.x+t.rx*o,t.z+t.rz*o,index===0?0:C.segments-1-Math.floor(index/4)*5);return {...initial(),s,x:t.x+t.rx*o,z:t.z+t.rz*o,offset:o,index:n.index,heading:t.heading}}
 // Oriented rectangular footprints; normal and friction impulses include mass and angular inertia.
 function collide(a,b,carA=specs[0],carB=specs[0]){
  if(a.finished||b.finished)return false;
@@ -103,4 +102,6 @@ function collide(a,b,carA=specs[0],carB=specs[0]){
  function apply(p,im,ii,r,sign){const vx=Math.sin(p.heading+p.slip)*p.v+sign*impulse[0]*im,vz=Math.cos(p.heading+p.slip)*p.v+sign*impulse[1]*im;setVelocity(p,vx,vz);p.impactYaw=clamp((p.impactYaw||0)*.85+sign*cross(r,impulse)*ii*.55,-1.05,1.05);if(closing>1.2&&p.contactAge<=0){p.impact=clamp(closing/23,0,1);p.contactAge=.14;p.impactSeq=(p.impactSeq||0)+1;p.impactX=p.x+r[0];p.impactZ=p.z+r[1];p.impactSide=Math.sign(dot(r,axes(p)[1]))}}
  apply(a,ia,iA,ra,-1);apply(b,ib,iB,rb,1);return true;
 }
+
+function grid(index){const s=-Math.floor(index/4)*7.5-(index%4)*.55,t=track(s),o=[-7.5,-2.5,2.5,7.5][index%4];const n=nearest(t.x+t.rx*o,t.z+t.rz*o,index===0?0:C.segments-1-Math.floor(index/4)*5);return {...initial(),s,x:t.x+t.rx*o,z:t.z+t.rz*o,offset:o,index:n.index,heading:t.heading}}
 export {C,length,track,points,specs,initial,physics,grid,collide,angle,clamp};
