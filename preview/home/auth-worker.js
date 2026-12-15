@@ -3,7 +3,7 @@ const SESSION='__Host-coastline_session',DEVICE='__Host-coastline_device';
 const TOKEN=/^[A-Za-z0-9_-]{43}$/;
 const ORIGIN='https://coastline-gt-home-preview.yosuke-gw.workers.dev';
 const KGS='https://kgs01.yosuke-gw.workers.dev';
-const CSP="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self' wss://coastline-gt-home-preview.yosuke-gw.workers.dev; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const CSP="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 function cookie(req,name){const values=(req.headers.get('cookie')||'').split(';').map(s=>s.trim()).filter(s=>s.startsWith(name+'=')).map(s=>s.slice(name.length+1));return values.length===1&&TOKEN.test(values[0])?values[0]:null}
 function cookieLine(name,value,maxAge){return name+'='+value+'; Path=/; Max-Age='+maxAge+'; Secure; HttpOnly; SameSite=Lax'}
 function randomToken(){return btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
@@ -34,13 +34,6 @@ export function createHandler(home,solo,presenceScript,raceScript){
  return {async fetch(req,env){
  const u=new URL(req.url),path=u.pathname,method=req.method;
  if(u.origin!==ORIGIN)return response('Not found',404);
- if(method==='GET'&&path==='/api/race/socket'){
-  if(req.headers.get('Origin')!==ORIGIN||req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return fail(403);
-  const id=u.searchParams.get('id');if(!id||!/^[0-9a-f-]{36}$/.test(id)||u.searchParams.get('course')!=='6')return fail(400);
-  const r=await session(req,env);if(r.status!==200)return fail(r.status===401?401:503);
-  const m=r.value.member,expires=Math.min(Date.parse(r.value.expiresAt),Date.now()+60000);
-  try{return await env.RACE.getByName('world-v6').fetch(new Request('https://room.internal/socket',{headers:{Upgrade:'websocket','x-cg-member':m.id,'x-cg-name':encodeURIComponent(m.name),'x-cg-room':id,'x-cg-expires':String(expires)}}))}catch{return fail(503)}
- }
  if(method==='POST'){
    if(path==='/api/race'){
      if(req.headers.get('Origin')!==ORIGIN)return fail(403);
@@ -48,23 +41,23 @@ export function createHandler(home,solo,presenceScript,raceScript){
      const op=body.op;if(!['join','ready','tick','leave','ranking','soloBegin','soloInput','soloLeave'].includes(op))return fail(400);
      const r=await session(req,env);if(r.status!==200)return fail(r.status===401?401:503);
      const member=r.value.member;
-     if(body.course!==6)return json({error:'コースが更新されました。ページを再読み込みしてください。'},409);
+     if(body.course!==4)return json({error:'コースが更新されました。ページを再読み込みしてください。'},409);
      try{
-       if(op==='ranking')return json(await env.RACE.getByName('leaderboard-v6').ranking(member.id));
+       if(op==='ranking')return json(await env.RACE.getByName('leaderboard-v3').ranking(member.id));
        if(!['solo','world'].includes(body.mode))return fail(400);
        if(['soloBegin','soloInput','soloLeave'].includes(op)){
          if(body.mode!=='solo')return fail(400);
          if(op==='soloBegin'&&(!Number.isInteger(body.car)||body.car<0||body.car>2))return fail(400);
          if(op!=='soloBegin'&&(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/.test(body.id)))return fail(400);
          if(op==='soloInput'&&(!Number.isInteger(body.batch)||body.batch<1||body.batch>29400||!Array.isArray(body.runs)||body.runs.length<1||body.runs.length>120))return fail(400);
-         const data=await env.RACE.getByName('solo-local-v6-'+member.id).command(member.id,member.name,op,body);
+         const data=await env.RACE.getByName('solo-local-v4-'+member.id).command(member.id,member.name,op,body);
          return json(data,data.error?409:200);
        }
        if(op==='join'&&(!Number.isInteger(body.car)||body.car<0||body.car>2))return fail(400);
        if(op!=='join'&&(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/.test(body.id)))return fail(400);
        if(op==='ready'&&typeof body.ready!=='boolean')return fail(400);
        if(op==='tick'&&(typeof body.gas!=='boolean'||body.brake!==false||body.drift!==false||!Number.isInteger(body.nitro)||body.nitro<0||body.nitro>10000||typeof body.steer!=='number'||!Number.isFinite(body.steer)||Math.abs(body.steer)>1))return fail(400);
-       const key=body.mode==='world'?'world-v6':'solo-v6-'+member.id;
+       const key=body.mode==='world'?'world-v4':'solo-v4-'+member.id;
        const data=await env.RACE.getByName(key).command(member.id,member.name,op,body);
        return json(data,data.error?409:200);
      }catch{return fail(503)}
