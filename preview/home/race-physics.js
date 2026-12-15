@@ -22,7 +22,7 @@ function physics(p,input,dt,car){if(p.finished)return;
  const memory=p.steerMemory||0,turn=Math.abs(steer-memory);
  p.steerMemory=mix(memory,steer,1-Math.exp(-dt*8));
  p.driftHold=Math.max(0,(p.driftHold||0)-dt);
- if(p.v>11&&!p.boost&&Math.abs(steer)>.42&&turn>.33)p.driftHold=.85;
+ if(p.v>11&&Math.abs(steer)>.42&&turn>.33){p.boost=0;p.nitroAge=0;p.driftHold=.85;}
  if(p.v<8||p.boost)p.driftHold=0;
  p.drift=p.driftHold>0&&(Math.abs(steer)>.16||Math.abs(p.slip)>.10);
  if(p.drift&&!p.wall)p.nitro=clamp(p.nitro+dt*Math.abs(steer)*Math.min(1,p.v/22)*.22,0,1);
