@@ -36,9 +36,9 @@ export function createHandler(home,solo,presenceScript,raceScript){
  if(u.origin!==ORIGIN)return response('Not found',404);
  if(method==='GET'&&path==='/api/race/socket'){
    if(req.headers.get('Origin')!==ORIGIN||req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return fail(403);
-   const id=u.searchParams.get('id');if(!id||!/^[0-9a-f-]{36}$/.test(id)||u.searchParams.get('course')!=='10')return fail(400);
+   const id=u.searchParams.get('id');if(!id||!/^[0-9a-f-]{36}$/.test(id)||u.searchParams.get('course')!=='11')return fail(400);
    const r=await session(req,env);if(r.status!==200)return fail(r.status===401?401:503);
-   try{return await env.RACE.getByName('world-v10').fetch(new Request('https://room.internal/socket',{headers:{Upgrade:'websocket','x-cg-member':r.value.member.id,'x-cg-room':id,'x-cg-expires':String(Math.min(Date.parse(r.value.expiresAt),Date.now()+90000))}}))}catch{return fail(503)}
+   try{return await env.RACE.getByName('world-v11').fetch(new Request('https://room.internal/socket',{headers:{Upgrade:'websocket','x-cg-member':r.value.member.id,'x-cg-room':id,'x-cg-expires':String(Math.min(Date.parse(r.value.expiresAt),Date.now()+90000))}}))}catch{return fail(503)}
  }
  if(method==='POST'){
    if(path==='/api/race'){
@@ -47,23 +47,23 @@ export function createHandler(home,solo,presenceScript,raceScript){
      const op=body.op;if(!['join','ready','tick','leave','ranking','soloBegin','soloInput','soloLeave'].includes(op))return fail(400);
      const r=await session(req,env);if(r.status!==200)return fail(r.status===401?401:503);
      const member=r.value.member;
-     if(body.course!==10)return json({error:'走行ルールが更新されました。ページを再読み込みしてください。'},409);
+     if(body.course!==11)return json({error:'走行ルールが更新されました。ページを再読み込みしてください。'},409);
      try{
-       if(op==='ranking')return json(await env.RACE.getByName('leaderboard-v10').ranking(member.id));
+       if(op==='ranking')return json(await env.RACE.getByName('leaderboard-v11').ranking(member.id));
        if(!['solo','world'].includes(body.mode))return fail(400);
        if(['soloBegin','soloInput','soloLeave'].includes(op)){
          if(body.mode!=='solo')return fail(400);
-         if(op==='soloBegin'&&(!Number.isInteger(body.car)||body.car<0||body.car>2))return fail(400);
+         if(op==='soloBegin'&&(!Number.isInteger(body.car)||body.car<0||body.car>4))return fail(400);
          if(op!=='soloBegin'&&(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/.test(body.id)))return fail(400);
          if(op==='soloInput'&&(!Number.isInteger(body.batch)||body.batch<1||body.batch>58200||!Array.isArray(body.runs)||body.runs.length<1||body.runs.length>120))return fail(400);
-         const data=await env.RACE.getByName('solo-local-v10-'+member.id).command(member.id,member.name,op,body);
+         const data=await env.RACE.getByName('solo-local-v11-'+member.id).command(member.id,member.name,op,body);
          return json(data,data.error?409:200);
        }
-       if(op==='join'&&(!Number.isInteger(body.car)||body.car<0||body.car>2))return fail(400);
+       if(op==='join'&&(!Number.isInteger(body.car)||body.car<0||body.car>4))return fail(400);
        if(op!=='join'&&(typeof body.id!=='string'||!/^[0-9a-f-]{36}$/.test(body.id)))return fail(400);
        if(op==='ready'&&typeof body.ready!=='boolean')return fail(400);
-       if(op==='tick'&&(typeof body.gas!=='boolean'||body.brake!==false||body.drift!==false||!Number.isInteger(body.nitro)||body.nitro<0||body.nitro>10000||typeof body.steer!=='number'||!Number.isFinite(body.steer)||Math.abs(body.steer)>1))return fail(400);
-       const key=body.mode==='world'?'world-v10':'solo-v10-'+member.id;
+       if(op==='tick'&&(!Number.isInteger(body.spin??0)||(body.spin??0)<0||(body.spin??0)>10000||typeof body.gas!=='boolean'||body.brake!==false||body.drift!==false||!Number.isInteger(body.nitro)||body.nitro<0||body.nitro>10000||typeof body.steer!=='number'||!Number.isFinite(body.steer)||Math.abs(body.steer)>1))return fail(400);
+       const key=body.mode==='world'?'world-v11':'solo-v11-'+member.id;
        const data=await env.RACE.getByName(key).command(member.id,member.name,op,body);
        return json(data,data.error?409:200);
      }catch{return fail(503)}

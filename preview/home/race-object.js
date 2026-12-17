@@ -28,7 +28,7 @@ export class CoastlineRace extends DurableObject {
     for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)collide(active[i].pose,active[j].pose,specs[active[i].car],specs[active[j].car]);
     s.last=t+C.step*1000;
    }
-   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v10').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
+   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v11').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
    if(now>=s.startAt+MAX_RACE)for(const p of s.players)if(!p.finishAt)p.dnf=true;
    if(s.players.every(p=>p.finishAt||p.dnf)){s.phase='done';s.finishedAt=now}
   }
@@ -47,9 +47,9 @@ export class CoastlineRace extends DurableObject {
   if(typeof message!=='string'||message.length>512){ws.close(1008,'Invalid input');return}
   if(now-a.last<35)return;
   let d;try{d=JSON.parse(message)}catch{ws.close(1008,'Invalid input');return}
-  if(!d||typeof d.gas!=='boolean'||!Number.isFinite(d.steer)||Math.abs(d.steer)>1||!Number.isInteger(d.nitro)||d.nitro<0||d.nitro>10000||!Number.isFinite(d.sent)){ws.close(1008,'Invalid input');return}
+  if(!d||typeof d.gas!=='boolean'||!Number.isFinite(d.steer)||Math.abs(d.steer)>1||!Number.isInteger(d.nitro)||d.nitro<0||d.nitro>10000||!Number.isInteger(d.spin)||d.spin<0||d.spin>10000||!Number.isFinite(d.sent)){ws.close(1008,'Invalid input');return}
   a.last=now;ws.serializeAttachment(a);
-  try{const snapshot=await this.command(a.member,'','tick',{id:a.id,mode:'world',gas:d.gas,steer:d.steer,nitro:d.nitro,brake:false,drift:false});ws.send(JSON.stringify({sent:d.sent,snapshot}));if(snapshot.error)ws.close(1000,'Room ended')}catch{try{ws.close(1011,'Race unavailable')}catch{}}
+  try{const snapshot=await this.command(a.member,'','tick',{id:a.id,mode:'world',gas:d.gas,steer:d.steer,nitro:d.nitro,spin:d.spin,brake:false,drift:false});ws.send(JSON.stringify({sent:d.sent,snapshot}));if(snapshot.error)ws.close(1000,'Room ended')}catch{try{ws.close(1011,'Race unavailable')}catch{}}
  }
  async webSocketClose(ws,code,reason){try{ws.close(code,reason)}catch{}}
  async webSocketError(ws){try{ws.close(1011,'Connection error')}catch{}}
@@ -68,19 +68,19 @@ export class CoastlineRace extends DurableObject {
   if(s.done||body.batch!==s.batch+1||now-s.created>540000)return {error:'走行データの順序または期限が無効です。'};
   let total=0,seq=s.lastNitro||0;
   for(const row of body.runs){
-   if(!Array.isArray(row)||row.length!==4||!row.every(Number.isInteger)||row[0]<1||row[0]>120||row[1]<0||row[1]>1||Math.abs(row[2])>1000||row[3]<seq||row[3]>10000)return {error:'無効な走行入力です。'};
+   if(!Array.isArray(row)||row.length!==4||!row.every(Number.isInteger)||row[0]<1||row[0]>120||row[1]<0||row[1]>20001||Math.abs(row[2])>1000||row[3]<seq||row[3]>10000)return {error:'無効な走行入力です。'};
    total+=row[0];seq=row[3];
   }
   if(total<1||total>120||s.steps+total>58200||(s.steps+total)*C.step*1000>now-s.created+1000)return {error:'走行時間が無効です。'};
   for(const [count,flags,steer,nitro] of body.runs){
-   const input={gas:!!(flags&1),brake:false,drift:false,steer:steer/1000,nitro};
+   const input={spin:flags>>1,gas:!!(flags&1),brake:false,drift:false,steer:steer/1000,nitro};
    for(let i=0;i<count&&!s.done;i++){
     if(s.steps<600){const left=5000-s.steps*C.step*1000;if(input.gas&&!s.gas)s.armed=left<=3200&&left>=1700;if(!input.gas)s.armed=false;s.gas=input.gas;s.steps++;if(s.steps===600)s.pose.launch=s.armed&&s.gas?1.8:0;}
     else{physics(s.pose,input,C.step,specs[s.car]);s.steps++;if(s.pose.finished){s.done=true;s.ms=Math.round(s.pose.elapsed*1000);}}
    }
   }
   s.lastNitro=seq;s.batch=body.batch;
-  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v10').best(member,name,s.ms,s.car,'solo');s.saved=true}}
+  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v11').best(member,name,s.ms,s.car,'solo');s.saved=true}}
   this.save(s);return reply();
  }
  async runCommand(member,name,op,body){
@@ -103,7 +103,7 @@ export class CoastlineRace extends DurableObject {
   if(op==='ready'&&s.phase==='waiting'){p.ready=body.ready;if(!p.ready)s.deadline=0;await this.advance(s,now)}
   if(op==='tick'&&['count','race'].includes(s.phase)&&!p.finishAt&&!p.dnf){
    if(s.phase==='count'){const left=s.startAt-now;if(body.gas&&!p.input.gas)p.launchArmed=left<=3200&&left>=1700;if(!body.gas)p.launchArmed=false;}
-   p.input={gas:body.gas,brake:false,steer:clamp(body.steer,-1,1),drift:false,nitro:Math.max(p.input.nitro||0,Math.min((p.input.nitro||0)+2,body.nitro||0))};p.inputAt=now
+   p.input={spin:Math.max(p.input.spin||0,body.spin||0),gas:body.gas,brake:false,steer:clamp(body.steer,-1,1),drift:false,nitro:Math.max(p.input.nitro||0,Math.min((p.input.nitro||0)+2,body.nitro||0))};p.inputAt=now
   }
   if(op==='leave'){if(s.phase==='waiting'){s.players=s.players.filter(x=>x!==p);s.deadline=0}else if(!p.finishAt){p.dnf=true;p.input=neutral}await this.advance(s,now)}
   this.save(s);return this.view(s,member,now);
