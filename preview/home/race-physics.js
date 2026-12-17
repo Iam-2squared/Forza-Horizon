@@ -1,30 +1,63 @@
 
-const C={segments:1792,halfWidth:10,laps:2,step:1/120};
+const C={segments:2688,halfWidth:10,laps:1,step:1/120};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*t;
 const wrap=(x,m)=>((x%m)+m)%m;
 const angle=x=>Math.atan2(Math.sin(x),Math.cos(x));
 const TAU=Math.PI*2;
 const points=[];
-// Cape Circuit. Resample a rounded polygon by arc length for stable signed progress.
-const route=[[435,-300],[435,390],[270,495],[95,360],[-45,475],[-190,318],[-330,480],[-435,340],[-435,-390],[-235,-485],[-90,-315],[55,-465],[220,-320],[335,-470],[435,-410]];
-const path=[];
+// Caldera GP. Each control point gives X, Z, altitude and preferred corner radius.
+// Tangent circular arcs leave real straights between the esses and switchbacks.
+const route=[
+ [565,-308,6],[565,467,7,105],[368,647,17,93],[210,600,28,68],
+ [162,449,42,99],[30,405,57,77],[-85,489,68,80],[-263,438,87,85],
+ [-298,274,105,59],[-91,213,128,113],[155,314,134,94],[339,181,142,67],
+ [196,49,157,52],[96,120,170,72],[-7,55,182,64],[-146,139,167,69],
+ [-233,-23,151,57],[-18,-98,144,120],[124,-29,132,60],[308,-150,114,54],
+ [134,-310,98,92],[-55,-211,86,111],[-242,-213,73,180],[-437,-70,58,91],
+ [-350,115,43,82],[-455,297,30,95],[-641,341,16,81],
+ [-804,181,8,114],[-369,-586,6,138],[-158,-622,12,83],
+ [-55,-467,26,67],[62,-448,31,79],[163,-589,23,65],
+ [353,-678,13,125],[565,-540,6,99]
+];
+const path=[],heights=[[0,route[0][2]]];
 function add(x,z){const p=path.at(-1);path.push({x,z,s:p?p.s+Math.hypot(x-p.x,z-p.z):0})}
 add(...route[0]);
+let west=0;
 for(let i=1;i<route.length;i++){
  const a=route[i-1],b=route[i],c=route[(i+1)%route.length];
- const tangent=p=>{const k=Math.min(.46,100/Math.hypot(p[0]-b[0],p[1]-b[1]));return b.map((v,j)=>mix(v,p[j],k))};
- const u=tangent(a),v=tangent(c);
- for(let j=0;j<=64;j++){const f=j/64;add(...u.map((x,k)=>mix(mix(x,b[k],f),mix(b[k],v[k],f),f)))}
+ const len=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+ const dir=(p,q)=>Math.atan2(q[1]-p[1],q[0]-p[0]);
+ const h=dir(a,b),turn=angle(dir(b,c)-h),tan=Math.tan(Math.abs(turn)/2);
+ const cut=Math.min(b[3]*tan,.48*len(a,b),.48*len(b,c)),radius=cut/tan*Math.sign(turn);
+ const x=b[0]-cut*Math.cos(h),z=b[1]-cut*Math.sin(h);
+ for(let j=0;j<=48;j++){
+  const th=h+turn*j/48;
+  add(x+radius*(Math.sin(th)-Math.sin(h)),z-radius*(Math.cos(th)-Math.cos(h)));
+  if(j===24)heights.push([path.at(-1).s,b[2]]);
+ }
+ if(i===27)west=path.at(-1).s;
 }
 add(...route[0]);
 const length=path.at(-1).s;
+heights.push([length,route[0][2]]);
+// Slope-limited cubic interpolation keeps the crest smooth and the grid level.
+const secant=i=>(heights[i+1][1]-heights[i][1])/(heights[i+1][0]-heights[i][0]);
+const grades=heights.map((_,i)=>{
+ if(!i||i===heights.length-1)return 0;
+ const a=secant(i-1),b=secant(i);
+ return a*b>0?2*a*b/(a+b):0
+});
+function elevation(s){
+ let i=0;while(heights[i+1][0]<s&&i<heights.length-2)i++;
+ const [x,y]=heights[i],[x1,y1]=heights[i+1],d=x1-x,t=(s-x)/d;
+ return mix(y,y1,t*t*(3-2*t))+d*t*(1-t)*((1-t)*grades[i]-t*grades[i+1])
+}
 for(let i=0,j=1;i<=C.segments;i++){
  const s=length*(i/C.segments);while(j<path.length-1&&path[j].s<s)j++;
- const a=path[j-1],b=path[j],f=(s-a.s)/(b.s-a.s),t=TAU*i/C.segments;
- points.push({x:mix(a.x,b.x,f),z:mix(a.z,b.z,f),s,y:2+4*Math.sin(3*t)+2*Math.sin(5*t+.3)})
+ const a=path[j-1],b=path[j],f=(s-a.s)/(b.s-a.s);
+ points.push({x:mix(a.x,b.x,f),z:mix(a.z,b.z,f),s,y:elevation(s)})
 }
-for(let i=0;i<=C.segments;i++){const p=points[i],a=points[wrap(i-1,C.segments)],b=points[(i+1)%C.segments];p.heading=Math.atan2(b.x-a.x,b.z-a.z)}
-const west=path.find(p=>p.x===-435&&p.z>200).s;
+for(let i=0;i<=C.segments;i++){const p=points[i],a=points[wrap(i-1,C.segments)],b=points[wrap(i+1,C.segments)];p.heading=Math.atan2(b.x-a.x,b.z-a.z)}
 // Median width is zero on the common road. Both branches retain 10 m of pavement.
 const forks=[240,west+32],forkSpan=354;
 function median(s){for(const start of forks){const u=(s-start)/forkSpan;if(u>0&&u<1)return 19*Math.sin(Math.PI*.5*Math.min(1,Math.min(u,1-u)*forkSpan/124))**2}return 0}
@@ -95,7 +128,10 @@ function physics(p,input,dt,car){if(p.finished)return;
  p.launch=Math.max(0,p.launch-dt);
  // Release the accelerator to coast; no brake or reverse input. A collision may still rebound.
  if(p.v<0)p.v=Math.min(0,p.v+(gas?11:4)*dt);
- else{const accel=(gas||p.boost?car.acc*Math.max(.15,1-.65*p.v/top):0)+extra,drag=.24+.0011*p.v*p.v+(!gas&&!p.boost?2.2:0),overspeed=Math.max(0,p.v-top)*1.6;p.v=clamp(p.v+(accel-drag-overspeed-(p.drift?1.0+Math.abs(p.slip)*2.2:0))*dt,0,Math.max(top,p.v));}
+ else{
+ const here=points[p.index],next=points[p.index+1];
+ const gravity=p.air?0:9.81*(next.y-here.y)*C.segments/length*Math.cos(p.heading+p.slip-here.heading);
+ const accel=(gas||p.boost?car.acc*Math.max(.15,1-.65*p.v/top):0)+extra,drag=.24+.0011*p.v*p.v+(!gas&&!p.boost?2.2:0),overspeed=Math.max(0,p.v-top)*1.6;p.v=clamp(p.v+(accel-gravity-drag-overspeed-(p.drift?1.0+Math.abs(p.slip)*2.2:0))*dt,0,Math.max(top,p.v));}
  const v=Math.abs(p.v),rate=Math.min(p.drift?2.15:1.75,v*.28,(p.drift?48:34)*car.grip/Math.max(5,v));
  const desiredYaw=-(p.air?.12:1)*steer*rate*Math.sign(p.v);
  p.yawRate=mix(p.yawRate||0,desiredYaw,1-Math.exp(-dt*(p.drift?9:14)));

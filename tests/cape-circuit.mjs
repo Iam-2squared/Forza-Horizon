@@ -6,7 +6,21 @@ const source=read('race-physics.js');
 const client=read('solo.js');
 assert.equal(client.slice(client.indexOf('const C='),client.indexOf('const css')).trim(),source.slice(source.indexOf('const C='),source.indexOf('function grid')).trim());
 const {specs,initial,track,physics,C,angle,clamp,length}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
-assert(length>3500);
+assert.equal(C.laps,1);
+assert(length>7500 && length<7800);
+const route=Array.from({length:1000},(_,i)=>track(length*i/1000));
+assert(Math.max(...route.map(t=>t.y))>180 && Math.min(...route.map(t=>t.y))<7);
+assert(route.some(t=>Math.hypot(t.x,t.z)<80 && t.y>170));
+assert.deepEqual(track(0),track(length));
+let lastSign=0,changes=0;
+for(let i=0;i<route.length;i++){
+ const a=route[i],b=route[(i+1)%route.length],delta=angle(b.heading-a.heading);
+ assert(Math.abs(b.y-a.y)<.16*length/route.length);
+ assert(Math.abs(delta)<.16);
+ if(Math.abs(delta)>.015){if(lastSign && lastSign!==Math.sign(delta))changes++;lastSign=Math.sign(delta)}
+}
+assert(changes>=12);
+
 for(const car of specs)for(const side of [-1,1]){
  const p=initial();let jumps=0,boost=0,h=0,walls=0,land=0;
  for(let i=0;i<57600&&!p.finished;i++){
@@ -15,7 +29,7 @@ for(const car of specs)for(const side of [-1,1]){
  physics(p,{steer,gas:p.v<42||Math.abs(angle(track(p.s+55).heading-p.heading))<.41},C.step,car);
  if(!was&&p.air)jumps++;if(!pad&&p.onPad)boost++;if(was&&!p.air)land++;if(p.wall)walls++;h=Math.max(h,p.height)
  }
- assert(p.finished && jumps===6 && boost===6 && land===6 && h>3 && !p.air);
+ assert(p.finished && p.s===length && jumps===3 && boost===3 && land===3 && h>3 && !p.air);
  console.log(car.name,side,p.finished,p.elapsed,p.s,jumps,boost,h,land,walls)
 }
 
@@ -46,4 +60,33 @@ for(const car of specs){
  for(let i=0;i<120;i++)physics(q,{gas:true,spin:i+1,steer:0,nitro:0},C.step,car);
  assert.equal(q.nitro,1);assert.equal(q.spinTicks,0);
  console.log(car.name,'spin and replay OK');
+}
+
+// Complete one race through the same compressed input channel used by Solo.
+{
+ const room=Object.create(CoastlineRace.prototype);
+ let state,record;
+ room.save=x=>state=structuredClone(x);room.load=()=>structuredClone(state);
+ room.env={RACE:{getByName(key){
+  assert.equal(key,'leaderboard-caldera-v1');
+  return {best:(...args)=>{assert(!record);record=args}}
+ }}};
+ const {id}=await room.replay('test','test','soloBegin',{car:0},0);
+ const queue=new SoloReplay(id);queue.pump=()=>{};
+ const p=initial(),car=specs[0];let i=0;
+ while(!p.finished&&i<58200){
+  const L=Math.max(7,p.v*.39),t=track(p.s+L),o=5+t.split;
+  const err=angle(Math.atan2(t.x+t.rx*o-p.x,t.z+t.rz*o-p.z)-p.heading-p.slip);
+  const steer=clamp(-err*2*Math.max(5,p.v)/L/Math.min(1.75,34*car.grip/Math.max(5,p.v)),-1,1);
+  const input={gas:i>=600&&(p.v<42||Math.abs(angle(track(p.s+55).heading-p.heading))<.41),steer:Math.round(steer*1000)/1000,nitro:0};
+  queue.record(input);if(i>=600)physics(p,input,C.step,car);i++;
+  if(p.finished)queue.flush();
+  while(queue.pending.length){
+   const r=await room.replay('test','test','soloInput',queue.pending.shift(),i*1000/120);
+   assert(!r.error);assert.deepEqual(state.pose,p);assert.equal(!!r.done,p.finished);
+  }
+ }
+ assert(p.finished);assert.equal(p.s,length);
+ assert.deepEqual(record,['test','test',Math.round(p.elapsed*1000),0,'solo']);
+ console.log('Caldera GP full lap + replay and ranking OK')
 }
