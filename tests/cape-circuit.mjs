@@ -90,3 +90,50 @@ for(const car of specs){
  assert.deepEqual(record,['test','test',Math.round(p.elapsed*1000),0,'solo']);
  console.log('Caldera GP full lap + replay and ranking OK')
 }
+
+// Two drivers see the same grid lights and the other driver's throttle.
+// The camera has its own interval. Five seconds on the grid always follow it.
+{
+ const room=Object.create(CoastlineRace.prototype);
+ let state,now=100;
+ const realTime=Date.now;
+ room.load=()=>structuredClone(state);
+ room.save=value=>{state=structuredClone(value)};
+ const send=(member,cmd,data={})=>room.runCommand(member,member,cmd,{mode:'world',id:state?.id,steer:0,...data});
+ try{
+  Date.now=()=>now;
+  await send('one','join',{car:0});await send('two','join',{car:4});
+  await send('one','ready',{ready:true});
+  const lobby=await send('two','ready',{ready:true});
+  now=lobby.deadline;
+  const intro=await send('one','tick',{gas:true});
+  assert.equal(intro.phase,'intro');
+  assert(intro.players.every(p=>!p.gridGas));
+  now=intro.startAt-5001;
+  assert.equal((await send('two','tick',{gas:false})).phase,'intro');
+  now++;
+  const grid=await send('one','tick',{gas:false});
+  assert.equal(grid.phase,'count');
+  assert.equal(grid.startAt-now,5000);
+  now+=2200;
+  await send('one','tick',{gas:true});
+  const rival=(await send('two','tick',{gas:false})).players.find(p=>!p.self);
+  assert(rival.gridGas&&rival.launchArmed&&rival.pose.v===0);
+  now+=100;
+  const released=(await send('one','tick',{gas:false})).players.find(p=>p.self);
+  assert(!released.gridGas&&!released.launchArmed);
+  now+=300;
+  await send('one','tick',{gas:true});
+  now=grid.startAt-1;
+  const waiting=await send('one','tick',{gas:true});
+  assert.equal(waiting.phase,'count');
+  assert(waiting.players.every(p=>p.pose.v===0));
+  now++;
+  const start=await send('one','tick',{gas:true});
+  assert.equal(start.phase,'race');
+  assert(!start.players.some(p=>p.gridGas));
+  assert.equal(start.players.find(p=>p.self).pose.launch,1.8);
+  assert.equal(start.players.find(p=>!p.self).pose.launch,0);
+  console.log('World fly-in, five-second countdown, throttle release and launch OK')
+ }finally{Date.now=realTime}
+}
