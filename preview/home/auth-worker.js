@@ -13,6 +13,16 @@ function json(value,status=200,cookies=[]){return response(JSON.stringify(value)
 function redirect(path,cookies=[]){return response(null,303,'text/plain; charset=utf-8',cookies,{Location:path})}
 const messages={400:'入力内容を確認してください。',401:'期生・出席番号・PINを確認してください。',403:'この操作は許可されていません。',429:'試行回数の上限に達しました。時間をおいて再試行してください。',503:'KGS認証サービスに接続できません。時間をおいて再試行してください。'};
 function fail(status,cookies=[]){return json({ok:false,message:messages[status]||messages[503]},status,cookies)}
+// These failures occur downstream of authentication. Never treat a failed
+// identity check as permission to start a local race.
+function unavailable(service){
+ const message={
+  RACE:'レースサーバーに接続できません。Soloは端末記録で走れます。',
+  RANKING:'ランキングを取得できません。時間をおいて再試行してください。',
+  PRESENCE:'オンライン一覧を取得できません。'
+ }[service];
+ return json({ok:false,code:service+'_UNAVAILABLE',message},503)
+}
 async function readJson(req){if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('content-type')||''))return null;if(Number(req.headers.get('content-length'))>4096||!req.body)return null;const reader=req.body.getReader();const chunks=[];let n=0;try{for(;;){const r=await reader.read();if(r.done)break;n+=r.value.byteLength;if(n>4096){await reader.cancel();return null}chunks.push(r.value)}const bytes=new Uint8Array(n);let i=0;for(const c of chunks){bytes.set(c,i);i+=c.byteLength}const v=JSON.parse(new TextDecoder().decode(bytes));return v&&typeof v==='object'&&!Array.isArray(v)?v:null}catch{return null}}
 async function upstream(env,op,body){
  const secret=env.KGS_FORZA_INTEGRATION_SECRET;
@@ -38,7 +48,7 @@ export function createHandler(home,solo,presenceScript,raceScript){
    if(req.headers.get('Origin')!==ORIGIN||req.headers.get('Upgrade')?.toLowerCase()!=='websocket')return fail(403);
    const id=u.searchParams.get('id');if(!id||!/^[0-9a-f-]{36}$/.test(id)||u.searchParams.get('course')!=='11')return fail(400);
    const r=await session(req,env);if(r.status!==200)return fail(r.status===401?401:503);
-   try{return await env.RACE.getByName('world-caldera-v1').fetch(new Request('https://room.internal/socket',{headers:{Upgrade:'websocket','x-cg-member':r.value.member.id,'x-cg-room':id,'x-cg-expires':String(Math.min(Date.parse(r.value.expiresAt),Date.now()+90000))}}))}catch{return fail(503)}
+   try{return await env.RACE.getByName('world-caldera-v1').fetch(new Request('https://room.internal/socket',{headers:{Upgrade:'websocket','x-cg-member':r.value.member.id,'x-cg-room':id,'x-cg-expires':String(Math.min(Date.parse(r.value.expiresAt),Date.now()+90000))}}))}catch{return unavailable('RACE')}
  }
  if(method==='POST'){
    if(path==='/api/race'){
@@ -66,7 +76,12 @@ export function createHandler(home,solo,presenceScript,raceScript){
        const key=body.mode==='world'?'world-caldera-v1':'solo-caldera-v1-'+member.id;
        const data=await env.RACE.getByName(key).command(member.id,member.name,op,body);
        return json(data,data.error?409:200);
-     }catch{return fail(503)}
+     }catch{
+       if(op==='soloBegin'&&body.mode==='solo'&&body.acceptLocal===true){
+         return json({localOnly:true,reason:'RACE_UNAVAILABLE'})
+       }
+       return unavailable(op==='ranking'?'RANKING':'RACE')
+     }
    }
    if(!['/api/auth/login','/api/auth/logout'].includes(path))return response('Not found',404);
    if(req.headers.get('Origin')!==ORIGIN)return fail(403);
@@ -91,10 +106,10 @@ export function createHandler(home,solo,presenceScript,raceScript){
  }
  if(method!=='GET')return response('Method not allowed',405);
  if(path==='/presence.js')return response(presenceScript,200,'text/javascript; charset=utf-8');
- if(path==='/api/presence/public'){try{return json(await env.PRESENCE.getByName('coastline').snapshot(false))}catch{return fail(503)}}
+ if(path==='/api/presence/public'){try{return json(await env.PRESENCE.getByName('coastline').snapshot(false))}catch{return unavailable('PRESENCE')}}
  if(!['/','/index.html','/login','/solo.js','/api/auth/session','/api/presence','/race.js'].includes(path))return response('Not found',404);
  const r=await session(req,env);
- if(path==='/api/presence'){if(r.status!==200)return fail(r.status===401?401:503);try{await recordPresence(env,cookie(req,SESSION),r.value.member);const data=await env.PRESENCE.getByName('coastline').snapshot(true);return json({count:data.count,players:data.players.map(p=>({name:p.name,self:p.id===r.value.member.id}))})}catch{return fail(503)}}
+ if(path==='/api/presence'){if(r.status!==200)return fail(r.status===401?401:503);try{await recordPresence(env,cookie(req,SESSION),r.value.member);const data=await env.PRESENCE.getByName('coastline').snapshot(true);return json({count:data.count,players:data.players.map(p=>({name:p.name,self:p.id===r.value.member.id}))})}catch{return unavailable('PRESENCE')}}
  if(path==='/api/auth/session')return r.status===200?json({ok:true,name:r.value.member.name}):fail(r.status===401?401:503,r.status===401?[cookieLine(SESSION,'',0)]:[]);
  if(path==='/race.js')return r.status===200?response(raceScript,200,'text/javascript; charset=utf-8'):response('Unauthorized',r.status===401?401:503);
  if(path==='/solo.js')return r.status===200?response(solo,200,'text/javascript; charset=utf-8'):response('Unauthorized',r.status===401?401:503);

@@ -24,7 +24,14 @@ class SoloReplay {
  leave(){if(this.finished||this.canceled)return;this.canceled=true;this.pending=[];api({op:'soloLeave',mode:'solo',id:this.id}).catch(()=>{})}
 }
 function lobby(n,ui){const c=$('content');if(!c)return;const key=JSON.stringify([n.snapshot.players.map(p=>[p.id,p.ready,p.order]),n.snapshot.deadline?Math.ceil((n.snapshot.deadline-n.clock())/1000):0]);if(n.lobbyKey===key&&c.children.length)return;n.lobbyKey=key;c.replaceChildren();const list=document.createElement('div');list.className='players';for(const p of n.snapshot.players){const row=document.createElement('div');row.className='player';const label=document.createElement('span');label.textContent=p.order+'. '+p.name+(p.self?' · YOU':'');const state=document.createElement('strong');state.className=p.ready?'ok':'wait';state.textContent=p.ready?'OK':'WAIT';row.append(label,state);list.append(row)}const note=document.createElement('p');note.className='center muted';note.textContent=n.snapshot.deadline?'開始まで '+Math.max(0,Math.ceil((n.snapshot.deadline-n.clock())/1000))+' 秒':'全員の準備を待っています（2〜8人）';const ready=document.createElement('button');ready.className='action primary';const self=n.snapshot.players.find(p=>p.self);ready.textContent=self?.ready?'準備取消':'準備 OK';ready.onclick=()=>n.command('ready',{ready:!self?.ready});c.append(list,note,ready)}
-async function open(mode,car,ui){if(opening)return;opening=true;if(active)active.leave();try{if(mode==='solo'){const r=await api({op:'soloBegin',mode,car});ui.close(true);window.CoastlineSolo.start(car,{replay:new SoloReplay(r.id),retry:()=>open('solo',car,ui)});return}const s=await api({op:'join',mode,car});const n=new Network(mode,car,s);active=n;let started=false;
+async function open(mode,car,ui){if(opening)return;opening=true;if(active)active.leave();try{if(mode==='solo'){
+ const r=await api({op:'soloBegin',mode,car,acceptLocal:true});
+ const localOnly=r.localOnly===true&&r.reason==='RACE_UNAVAILABLE';
+ if(!localOnly&&(!r.id||typeof r.id!=='string'))throw Error('走行記録の準備に失敗しました。');
+ ui.close(true);
+ window.CoastlineSolo.start(car,{localOnly,replay:localOnly?null:new SoloReplay(r.id),retry:()=>open('solo',car,ui)});
+ return
+}const s=await api({op:'join',mode,car});const n=new Network(mode,car,s);active=n;let started=false;
  const begin=()=>{if(started)return;started=true;n.onupdate=null;n.onError=null;ui.close(true);window.CoastlineSolo.start(car,{network:n});};
  if(mode==='solo'){begin()}else{ui.show('World','');n.onupdate=ss=>{if(ss.phase==='waiting'){if($('overlay').hidden){n.leave();return}lobby(n,ui)}else begin()};n.onError=e=>ui.show('World','<p class="muted">接続が切れました。再参加してください。</p>');if(s.phase==='waiting')lobby(n,ui);else begin()}
  n.start();
