@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import {C,length,specs,initial,physics,grid,collide,clamp} from './race-physics.js';
 const neutral={gas:false,brake:false,steer:0,drift:false,nitro:0};
-const MAX=8,WAIT=5000,INTRO=5000,COUNT=5000,MAX_RACE=240000;
+const MAX=8,WAIT=5000,INTRO=5000,COUNT=5000,MAX_RACE=480000;
 export class CoastlineRace extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.sql=ctx.storage.sql;this.sql.exec('CREATE TABLE IF NOT EXISTS state (id INTEGER PRIMARY KEY, body TEXT NOT NULL)');this.sql.exec('CREATE TABLE IF NOT EXISTS best (member TEXT PRIMARY KEY, name TEXT NOT NULL, ms INTEGER NOT NULL, car INTEGER NOT NULL, mode TEXT NOT NULL)');}
  load(){const row=this.sql.exec('SELECT body FROM state WHERE id=1').toArray()[0];return row?JSON.parse(row.body):null}
@@ -28,7 +28,7 @@ export class CoastlineRace extends DurableObject {
     for(let i=0;i<active.length;i++)for(let j=i+1;j<active.length;j++)collide(active[i].pose,active[j].pose,specs[active[i].car],specs[active[j].car]);
     s.last=t+C.step*1000;
    }
-   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v3').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
+   for(const p of s.players)if(p.finishAt&&!p.saved){await this.env.RACE.getByName('leaderboard-v10').best(p.member,p.name,p.ms,p.car,s.mode);p.saved=true}
    if(now>=s.startAt+MAX_RACE)for(const p of s.players)if(!p.finishAt)p.dnf=true;
    if(s.players.every(p=>p.finishAt||p.dnf)){s.phase='done';s.finishedAt=now}
   }
@@ -65,13 +65,13 @@ export class CoastlineRace extends DurableObject {
   if(op!=='soloInput')return {error:'無効な操作'};
   const reply=()=>({id:s.id,ack:s.batch,done:s.done,ms:s.ms||null,saved:s.saved});
   if(body.batch<=s.batch)return reply();
-  if(s.done||body.batch!==s.batch+1||now-s.created>300000)return {error:'走行データの順序または期限が無効です。'};
+  if(s.done||body.batch!==s.batch+1||now-s.created>540000)return {error:'走行データの順序または期限が無効です。'};
   let total=0,seq=s.lastNitro||0;
   for(const row of body.runs){
    if(!Array.isArray(row)||row.length!==4||!row.every(Number.isInteger)||row[0]<1||row[0]>120||row[1]<0||row[1]>1||Math.abs(row[2])>1000||row[3]<seq||row[3]>10000)return {error:'無効な走行入力です。'};
    total+=row[0];seq=row[3];
   }
-  if(total<1||total>120||s.steps+total>29400||(s.steps+total)*C.step*1000>now-s.created+1000)return {error:'走行時間が無効です。'};
+  if(total<1||total>120||s.steps+total>58200||(s.steps+total)*C.step*1000>now-s.created+1000)return {error:'走行時間が無効です。'};
   for(const [count,flags,steer,nitro] of body.runs){
    const input={gas:!!(flags&1),brake:false,drift:false,steer:steer/1000,nitro};
    for(let i=0;i<count&&!s.done;i++){
@@ -80,7 +80,7 @@ export class CoastlineRace extends DurableObject {
    }
   }
   s.lastNitro=seq;s.batch=body.batch;
-  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v3').best(member,name,s.ms,s.car,'solo');s.saved=true}}
+  if(s.done&&!s.saved){if(s.ms>=35000&&s.ms<=MAX_RACE){await this.env.RACE.getByName('leaderboard-v10').best(member,name,s.ms,s.car,'solo');s.saved=true}}
   this.save(s);return reply();
  }
  async runCommand(member,name,op,body){

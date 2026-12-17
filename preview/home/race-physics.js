@@ -1,17 +1,62 @@
 
-const C={segments:1024,halfWidth:10,laps:2,step:1/120};
+const C={segments:1792,halfWidth:10,laps:2,step:1/120};
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*t;
 const wrap=(x,m)=>((x%m)+m)%m;
 const angle=x=>Math.atan2(Math.sin(x),Math.cos(x));
 const TAU=Math.PI*2;
 const points=[];
-function shape(t){const r=1+.13*Math.sin(3*t+.7)+.085*Math.cos(5*t)+.04*Math.sin(7*t)+.01*Math.sin(10*t);return [265*r*Math.cos(t),4*Math.sin(2*t)+2*Math.cos(3*t),235*r*Math.sin(t)]}
-let length=0;
-for(let i=0;i<=C.segments;i++){const p=shape(i/C.segments*TAU);if(i){const q=points[i-1];length+=Math.hypot(p[0]-q.x,p[2]-q.z)}points.push({x:p[0],y:p[1],z:p[2],s:length})}
-function track(s){s=wrap(s,length);let l=0,r=C.segments;while(r-l>1){const m=(l+r)>>1;if(points[m].s<=s)l=m;else r=m}const a=points[l],b=points[r],f=(s-a.s)/(b.s-a.s),t0=shape((l+f-.5)/C.segments*TAU),t1=shape((l+f+.5)/C.segments*TAU),d=Math.hypot(t1[0]-t0[0],t1[2]-t0[2]),tx=(t1[0]-t0[0])/d,tz=(t1[2]-t0[2])/d;return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),z:mix(a.z,b.z,f),tx,tz,rx:-tz,rz:tx,heading:Math.atan2(tx,tz)}}
+// Cape Circuit. Resample a rounded polygon by arc length for stable signed progress.
+const route=[[435,-300],[435,390],[270,495],[95,360],[-45,475],[-190,318],[-330,480],[-435,340],[-435,-390],[-235,-485],[-90,-315],[55,-465],[220,-320],[335,-470],[435,-410]];
+const path=[];
+function add(x,z){const p=path.at(-1);path.push({x,z,s:p?p.s+Math.hypot(x-p.x,z-p.z):0})}
+add(...route[0]);
+for(let i=1;i<route.length;i++){
+ const a=route[i-1],b=route[i],c=route[(i+1)%route.length];
+ const tangent=p=>{const k=Math.min(.46,100/Math.hypot(p[0]-b[0],p[1]-b[1]));return b.map((v,j)=>mix(v,p[j],k))};
+ const u=tangent(a),v=tangent(c);
+ for(let j=0;j<=64;j++){const f=j/64;add(...u.map((x,k)=>mix(mix(x,b[k],f),mix(b[k],v[k],f),f)))}
+}
+add(...route[0]);
+const length=path.at(-1).s;
+for(let i=0,j=1;i<=C.segments;i++){
+ const s=length*(i/C.segments);while(j<path.length-1&&path[j].s<s)j++;
+ const a=path[j-1],b=path[j],f=(s-a.s)/(b.s-a.s),t=TAU*i/C.segments;
+ points.push({x:mix(a.x,b.x,f),z:mix(a.z,b.z,f),s,y:2+4*Math.sin(3*t)+2*Math.sin(5*t+.3)})
+}
+for(let i=0;i<=C.segments;i++){const p=points[i],a=points[wrap(i-1,C.segments)],b=points[(i+1)%C.segments];p.heading=Math.atan2(b.x-a.x,b.z-a.z)}
+const west=path.find(p=>p.x===-435&&p.z>200).s;
+// Median width is zero on the common road. Both branches retain 10 m of pavement.
+const forks=[240,west+32],forkSpan=354;
+function median(s){for(const start of forks){const u=(s-start)/forkSpan;if(u>0&&u<1)return 19*Math.sin(Math.PI*.5*Math.min(1,Math.min(u,1-u)*forkSpan/124))**2}return 0}
+function track(s){
+ s=wrap(s,length);const k=s*C.segments/length,i=Math.min(C.segments-1,Math.floor(k)),a=points[i],b=points[i+1],f=k-i;
+ const heading=a.heading+angle(b.heading-a.heading)*f,tx=Math.sin(heading),tz=Math.cos(heading);
+ return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),z:mix(a.z,b.z,f),tx,tz,rx:-tz,rz:tx,heading,split:median(s)}
+}
+// Surface coordinates: start distance, offset relative to branch, half width, length, height.
+const pads=[[62,0,9,16,0],[372,-5,4.55,16,0],[west+167,5,4.55,16,0],[west+415,0,9,16,0]];
+const ramps=[[124,0,9.96,19,2.9],[369,5,4.98,18,2.4],[west+162,-5,4.98,18,2.5],[west+475,0,9.96,19,3]];
+function surface(o,s,list){return list.find(([at,x,w,d])=>s>=at&&s<at+d&&Math.abs(o-x-Math.sign(x)*median(s))<=w)}
+function roadBounds(k,p,r){
+ const m=k.t.split,outer=10+m-r;
+ if(!m)return [-outer,outer];
+ const side=Math.sign(median(wrap(p.s,length))?p.offset:k.offset)||1;
+ return side>0?[m+r,outer]:[-outer,-m-r]
+}
+function airStep(p,dt,delta){
+ const s=wrap(p.s,length),pad=surface(p.offset,s,pads),ramp=surface(p.offset,s,ramps);
+ p.padTime=Math.max(0,p.padTime-dt);
+ if(pad&&!p.onPad&&!p.air&&delta>0){p.padTime=1.55;p.v=Math.min(79,p.v+9)}
+ p.onPad=!!pad;
+ const floor=ramp?(s-ramp[0])/ramp[3]*ramp[4]:0;
+ if(!p.air&&p.onRamp&&!ramp&&p.height>.05){p.air=true;p.vy=delta>0&&p.height>2?p.v*.153:0}
+ if(p.air){p.vy-=17*dt;p.height+=p.vy*dt;if(p.height<=floor){p.height=floor;p.vy=0;p.air=false}}
+ else{p.height=floor;p.vy=0}
+ p.onRamp=!!ramp;
+}
 const specs=[{name:'Aero X1',color:[.80,.095,.045],top:54,acc:9.4,grip:1.0,mass:1430},{name:'Storm RS',color:[.035,.40,.72],top:52,acc:10.0,grip:1.12,mass:1580},{name:'Nova GT',color:[.85,.57,.095],top:56,acc:8.9,grip:.94,mass:1370}];
 // Independent world-space pose. Track used only for boundary collisions and signed progress.
-function initial(){const t=track(0);return {x:t.x,z:t.z,s:0,offset:0,index:0,v:0,heading:t.heading,slip:0,elapsed:0,drift:false,wall:false,finished:false,reverseHold:0,impact:0,contactAge:0,nitro:0,boost:0,nitroSeq:0,nitroAge:0,launch:0,steerMemory:0,driftHold:0,driftIntent:0,yawRate:0,impactYaw:0,impactSeq:0,impactSide:0,impactX:0,impactZ:0,tireSlip:0}}
+function initial(){const t=track(0);return {padTime:0,onPad:false,height:0,vy:0,air:false,onRamp:false,x:t.x,z:t.z,s:0,offset:0,index:0,v:0,heading:t.heading,slip:0,elapsed:0,drift:false,wall:false,finished:false,reverseHold:0,impact:0,contactAge:0,nitro:0,boost:0,nitroSeq:0,nitroAge:0,launch:0,steerMemory:0,driftHold:0,driftIntent:0,yawRate:0,impactYaw:0,impactSeq:0,impactSide:0,impactX:0,impactZ:0,tireSlip:0}}
 function nearest(x,z,idx){let best=null;for(let d=-18;d<=18;d++){const i=wrap(idx+d,C.segments),a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,k=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1),px=a.x+dx*k,pz=a.z+dz*k,dist=(x-px)**2+(z-pz)**2;if(!best||dist<best.dist)best={dist,index:i,s:a.s+k*(b.s-a.s)}}const t=track(best.s);return {...best,t,offset:(x-t.x)*t.rx+(z-t.z)*t.rz}}
 function physics(p,input,dt,car){if(p.finished)return;
  const steer=clamp(input.steer,-1,1),gas=!!input.gas;
@@ -28,16 +73,16 @@ function physics(p,input,dt,car){if(p.finished)return;
  if(p.v<8||p.boost)p.driftHold=0;
  // Tire slip persists briefly after a steering flick, countersteer and throttle lift restore grip.
  const recovering=p.driftHold<=0;
- p.drift=p.v>8&&!p.boost&&(!recovering&&(Math.abs(steer)>.16||Math.abs(p.slip)>.10)||Math.abs(p.slip)>.19&&p.drift);
+ p.drift=!p.air&&p.v>8&&!p.boost&&(!recovering&&(Math.abs(steer)>.16||Math.abs(p.slip)>.10)||Math.abs(p.slip)>.19&&p.drift);
  if(p.drift&&!p.wall)p.nitro=clamp(p.nitro+dt*Math.min(1,Math.abs(p.slip)*2.2+Math.abs(steer)*.35)*Math.min(1,p.v/22)*.25,0,1);
  if(p.boost){p.nitroAge+=dt;p.nitro=Math.max(0,p.nitro-dt*[0,.13,.18,.29][p.boost]);if(p.nitro<=0)p.boost=0}
- const extra=[0,5,9,17][p.boost]+(p.launch>0?13:0),top=car.top*(1+[0,.13,.21,.35][p.boost]);
+ const extra=(p.padTime>0?15:0)+[0,5,9,17][p.boost]+(p.launch>0?13:0),top=car.top*(1+(p.padTime>0?.37:0)+[0,.13,.21,.35][p.boost]);
  p.launch=Math.max(0,p.launch-dt);
  // Release the accelerator to coast; no brake or reverse input. A collision may still rebound.
  if(p.v<0)p.v=Math.min(0,p.v+(gas?11:4)*dt);
  else{const accel=(gas||p.boost?car.acc*Math.max(.15,1-.65*p.v/top):0)+extra,drag=.24+.0011*p.v*p.v+(!gas&&!p.boost?2.2:0),overspeed=Math.max(0,p.v-top)*1.6;p.v=clamp(p.v+(accel-drag-overspeed-(p.drift?1.0+Math.abs(p.slip)*2.2:0))*dt,0,Math.max(top,p.v));}
  const v=Math.abs(p.v),rate=Math.min(p.drift?2.15:1.75,v*.28,(p.drift?48:34)*car.grip/Math.max(5,v));
- const desiredYaw=-steer*rate*Math.sign(p.v);
+ const desiredYaw=-(p.air?.12:1)*steer*rate*Math.sign(p.v);
  p.yawRate=mix(p.yawRate||0,desiredYaw,1-Math.exp(-dt*(p.drift?9:14)));
  p.impactYaw=(p.impactYaw||0)*Math.exp(-dt*(p.drift?2.8:5.5));
  p.heading=angle(p.heading+(p.yawRate+p.impactYaw)*dt);
@@ -47,11 +92,11 @@ function physics(p,input,dt,car){if(p.finished)return;
  const recovery=(p.wall||p.contactAge>0?2.1:p.drift?3.6:7.5)*car.grip*(gas?1:1.30);
  p.slip=mix(p.slip,slipTarget,1-Math.exp(-dt*recovery));p.tireSlip=Math.abs(p.slip)*v;
  const move=p.heading+p.slip,nx=p.x+Math.sin(move)*p.v*dt,nz=p.z+Math.cos(move)*p.v*dt;
- const n=nearest(nx,nz,p.index),side=Math.sign(n.offset)||1,ox=n.t.rx*side,oz=n.t.rz*side;
+ const n=nearest(nx,nz,p.index),bounds=roadBounds(n,p,0),side=n.offset<(bounds[0]+bounds[1])/2?-1:1,ox=n.t.rx*side,oz=n.t.rz*side;
  const forwardX=Math.sin(p.heading),forwardZ=Math.cos(p.heading),rightX=Math.cos(p.heading),rightZ=-Math.sin(p.heading);
  const frontDot=forwardX*ox+forwardZ*oz,rightDot=rightX*ox+rightZ*oz;
- const support=2.10*Math.abs(frontDot)+1.05*Math.abs(rightDot),limit=C.halfWidth-support;
- p.wall=Math.abs(n.offset)>limit;
+ const support=2.10*Math.abs(frontDot)+1.05*Math.abs(rightDot),limit=(side>0?bounds[1]:-bounds[0])-support;
+ p.wall=n.offset*side>limit;
  p.contactAge=Math.max(0,p.contactAge-dt);p.impact=Math.max(0,p.impact-dt*3.5);
  if(p.wall){
    const vx=Math.sin(move)*p.v,vz=Math.cos(move)*p.v;
@@ -76,14 +121,14 @@ function physics(p,input,dt,car){if(p.finished)return;
  p.index=n.index;
  let delta=wrap(n.s-wrap(p.s,length)+length/2,length)-length/2;
  if(Math.abs(delta)>Math.max(2,v*dt*3))delta=0;
- const old=p.s;p.s+=delta;
+ const old=p.s;p.s+=delta;airStep(p,dt,delta);
  if(p.s>=length*C.laps){p.elapsed+=dt*clamp((length*C.laps-old)/Math.max(.00001,delta),0,1);p.s=length*C.laps;p.finished=true}else p.elapsed+=dt;
 }
 
 function setVelocity(p,x,z){const mag=Math.hypot(x,z);if(mag<.06){p.v=0;p.slip=0;return}let h=Math.atan2(x,z),sgn=1;if(Math.abs(angle(h-p.heading))>Math.PI/2){sgn=-1;h=angle(h+Math.PI)}p.v=mag*sgn;p.slip=angle(h-p.heading)}
 
 // Oriented rectangular footprints; normal and friction impulses include mass and angular inertia.
-function collide(a,b,carA=specs[0],carB=specs[0]){
+function collide(a,b,carA=specs[0],carB=specs[0]){if(Math.abs(a.height-b.height)>1.35)return false;
  if(a.finished||b.finished)return false;
  const dx=b.x-a.x,dz=b.z-a.z;if(dx*dx+dz*dz>23)return false;
  const axes=p=>[[Math.sin(p.heading),Math.cos(p.heading)],[Math.cos(p.heading),-Math.sin(p.heading)]],A=axes(a),B=axes(b),dot=(x,y)=>x[0]*y[0]+x[1]*y[1],half=[2.10,1.05],radius=(basis,n)=>half[0]*Math.abs(dot(basis[0],n))+half[1]*Math.abs(dot(basis[1],n));
@@ -91,7 +136,7 @@ function collide(a,b,carA=specs[0],carB=specs[0]){
  for(const axis of [...A,...B]){const signed=dx*axis[0]+dz*axis[1],penetration=radius(A,axis)+radius(B,axis)-Math.abs(signed);if(penetration<=0)return false;if(penetration<overlap){overlap=penetration;n=axis.map(v=>v*(signed<0?-1:1))}}
  const [nx,nz]=n,ma=carA.mass||1430,mb=carB.mass||1430,ia=1/ma,ib=1/mb,invI=m=>12/(m*(4.2**2+2.1**2)),iA=invI(ma),iB=invI(mb);
  const correction=Math.min(.14,Math.max(0,overlap-.025)*.48)/(ia+ib);
- function separate(p,sign,im){const k=nearest(p.x+nx*correction*sign*im,p.z+nz*correction*sign*im,p.index),lim=C.halfWidth-radius(axes(p),[k.t.rx,k.t.rz])-.03,o=clamp(k.offset,-lim,lim);p.x=k.t.x+k.t.rx*o;p.z=k.t.z+k.t.rz*o;p.offset=o;p.index=k.index;const ds=wrap(k.s-wrap(p.s,length)+length/2,length)-length/2;if(Math.abs(ds)<3)p.s+=ds}
+ function separate(p,sign,im){const k=nearest(p.x+nx*correction*sign*im,p.z+nz*correction*sign*im,p.index),bounds=roadBounds(k,p,radius(axes(p),[k.t.rx,k.t.rz])+.03),o=clamp(k.offset,...bounds);p.x=k.t.x+k.t.rx*o;p.z=k.t.z+k.t.rz*o;p.offset=o;p.index=k.index;const ds=wrap(k.s-wrap(p.s,length)+length/2,length)-length/2;if(Math.abs(ds)<3)p.s+=ds}
  const support=(basis,normal)=>[0,1].reduce((v,k)=>{const d=dot(basis[k],normal);return [v[0]+basis[k][0]*half[k]*clamp(d*5,-1,1),v[1]+basis[k][1]*half[k]*clamp(d*5,-1,1)]},[0,0]);
  const ra=support(A,n),rb=support(B,[-nx,-nz]),cross=(r,k)=>r[1]*k[0]-r[0]*k[1],velocity=(p,r)=>[Math.sin(p.heading+p.slip)*p.v+(p.impactYaw||0)*r[1],Math.cos(p.heading+p.slip)*p.v-(p.impactYaw||0)*r[0]];
  const va=velocity(a,ra),vb=velocity(b,rb),rel=[va[0]-vb[0],va[1]-vb[1]],closing=dot(rel,n);
