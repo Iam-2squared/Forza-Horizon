@@ -29,8 +29,62 @@ for(const car of specs)for(const side of [-1,1]){
  physics(p,{steer,gas:p.v<42||Math.abs(angle(track(p.s+55).heading-p.heading))<.41},C.step,car);
  if(!was&&p.air)jumps++;if(!pad&&p.onPad)boost++;if(was&&!p.air)land++;if(p.wall)walls++;h=Math.max(h,p.height)
  }
- assert(p.finished && p.s===length && jumps===3 && boost===3 && land===3 && h>3 && !p.air);
+ assert(p.finished && p.s===length && jumps===4 && boost===3 && land===jumps && h>3 && !p.air);
  console.log(car.name,side,p.finished,p.elapsed,p.s,jumps,boost,h,land,walls)
+}
+
+// Use real approach speeds and offsets. No synthetic airtime or forced roll angles.
+function approach(s,offset,v){
+ const t=track(s);
+ return {...initial(),s,offset,v,index:Math.floor(s*C.segments/length),
+  x:t.x+t.rx*offset,z:t.z+t.rz*offset,heading:t.heading};
+}
+function fly(car,s,offset,v,spins=0,steer=0){
+ const p=approach(s,offset,v);
+ let air=0,peak=0,bank=0,walls=0;
+ for(let i=0;i<500;i++){
+  if(p.air)air++;
+  const spin=spins&&air>=3?(air>=36?spins:1):0;
+  physics(p,{steer:air>=5&&air<30?steer:0,gas:v>18,spin},C.step,car);
+  if(p.onRamp)bank=p.rollAngle;
+  if(Math.abs(p.rollAngle)>Math.abs(peak))peak=p.rollAngle;
+  if(p.wall)walls++;
+  assert(Number.isFinite(p.heading+p.rollAngle+p.spinAngle+p.height+p.slip));
+  assert(p.height>=0 && p.nitro>=0 && p.nitro<=1);
+  if(air&&!p.air)break;
+ }
+ assert(air&&!p.air&&!p.onRamp&&p.height===0&&p.rollAngle===0&&p.vy===0);
+ return {p,peak,bank,walls};
+}
+for(const car of specs){
+ const center=fly(car,120,0,45);
+ assert.equal(center.peak,0);assert.equal(center.p.nitro,0);
+ const slow=fly(car,139,6,13);
+ assert.equal(slow.p.rollCount,0);assert.equal(slow.p.nitro,0);
+ for(const [s,side] of [[120,1],[2189,-1],[4898,1],[5996,-1]]){
+  const {p,bank,peak,walls}=fly(car,s,6*side,43,1);
+  assert(side*bank>.29 && side*peak>6.15 && side*peak<6.29);
+  assert.equal(p.rollCount,1);assert.equal(p.airSpins,1);assert.equal(p.combo,true);
+  assert(Math.abs(p.nitro-.78)<1e-6);assert.equal(walls,0);
+ }
+ const outer=fly(car,120,8.6,43,1);
+ assert.equal(outer.walls,0);assert(Math.abs(outer.p.nitro-.78)<1e-6);
+ const double=fly(car,120,6.7,65,2);
+ assert(double.peak>12.4 && double.p.rollCount===2 && double.p.airSpins===2);
+ assert.equal(double.p.nitro,1);assert.equal(double.p.spinQueued,false);
+ for(const side of [-1,1]){
+  const {p,walls}=fly(car,120,0,44,1,.8*side);
+  assert.equal(walls,0);assert.equal(p.spinAngle,0);
+  assert(side*p.offset>1 && side*angle(p.heading-track(p.s).heading)<-.25);
+  const q=approach(12,0,37);
+  for(let k=0;k<115;k++)physics(q,{gas:true,spin:1,steer:k>3&&k<23?side*.6:0},C.step,car);
+  assert(!q.air&&!q.wall&&q.spinAngle===0&&q.spinTicks===0);
+  assert(side*q.offset>.55 && side*angle(q.heading-track(q.s).heading)<-.1);
+  const old=q.offset;
+  for(let k=0;k<9;k++)physics(q,{gas:true,steer:0,spin:1},C.step,car);
+  assert(side*(q.offset-old)>.2);
+ }
+ console.log(car.name,'straight, slow, banked, double roll, buffered 360s and directed exits OK');
 }
 
 // Exercise a ground spin and a spin after leaving the actual first ramp.
@@ -135,5 +189,21 @@ for(const car of specs){
   assert.equal(start.players.find(p=>p.self).pose.launch,1.8);
   assert.equal(start.players.find(p=>!p.self).pose.launch,0);
   console.log('World fly-in, five-second countdown, throttle release and launch OK')
+  // A second driver sees the same roll and mixed trick reward in the room snapshots.
+  state.players.find(p=>p.member==='one').pose=approach(120,6,43);
+  state.players.find(p=>p.member==='two').pose=approach(120,-5,43);
+  let seen=false,spin=0,finish;
+  for(let i=0;i<50;i++){
+   now+=50;
+   const own=(await send('one','tick',{gas:true,spin,nitro:0})).players.find(p=>p.self).pose;
+   const remote=(await send('two','tick',{gas:true,spin:0,nitro:0})).players.find(p=>!p.self).pose;
+   assert.deepEqual(own,remote);
+   if(own.air)spin=1;
+   if(own.air&&own.rollAngle>2&&own.spinTicks)seen=true;
+   if(seen&&!own.air){finish=own;break;}
+  }
+  assert(seen&&finish?.combo&&finish.airSpins===1&&finish.rollCount===1);
+  assert(Math.abs(finish.nitro-.78)<1e-6);
+  console.log('World mixed tricks and observer snapshots OK');
  }finally{Date.now=realTime}
 }

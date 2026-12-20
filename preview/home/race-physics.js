@@ -66,47 +66,99 @@ function track(s){
  const heading=a.heading+angle(b.heading-a.heading)*f,tx=Math.sin(heading),tz=Math.cos(heading);
  return {x:mix(a.x,b.x,f),y:mix(a.y,b.y,f),z:mix(a.z,b.z,f),tx,tz,rx:-tz,rz:tx,heading,split:median(s)}
 }
-// Surface coordinates: start distance, offset relative to branch, half width, length, height.
+// Track distance, lateral offset, half width, run, flat lip, optional raised edge (-1 left, +1 right).
 const pads=[[62,0,9,16,0],[372,-5,4.55,16,0],[west+167,5,4.55,16,0],[west+415,0,9,16,0]];
-const ramps=[[124,0,9.96,19,2.9],[369,5,4.98,18,2.4],[west+162,-5,4.98,18,2.5],[west+475,0,9.96,19,3]];
+const ramps=[[124,0,9.96,19,2.9,1],[369,5,4.98,18,2.4],[2194,0,9.96,22,0,-1],[4902,0,9.96,22,0,1],[west+162,-5,4.98,18,2.5],[west+475,0,9.96,19,3,-1]];
+const twistEdge=2.45,rollEntry=.22;
 function surface(o,s,list){return list.find(([at,x,w,d])=>s>=at&&s<at+d&&Math.abs(o-x-Math.sign(x)*median(s))<=w)}
+// The same curved surface drives the WebGL mesh, tire contact and launch pose.
+function rampProfile(r,u,offset){
+ const side=r[5]||0,span=r[2]-twistEdge;
+ const depth=side?clamp((side*offset-twistEdge)/span,0,1):0;
+ const rise=(r[4]?4.15:6.45)*u*depth**1.4;
+ return {height:u*(r[4]+rise),pitch:Math.atan((r[4]+2*rise)/r[3]),
+  bank:depth?side*Math.atan(1.4*u*rise/(depth*span)):0,depth}
+}
 function roadBounds(k,p,r){
  const m=k.t.split,outer=10+m-r;
  if(!m)return [-outer,outer];
  const side=Math.sign(median(wrap(p.s,length))?p.offset:k.offset)||1;
  return side>0?[m+r,outer]:[-outer,-m-r]
 }
+function trickBonus(p,amount){
+ const combo=p.rollCount&&p.airSpins&&!p.combo;
+ if(combo)p.combo=true;
+ p.nitro=clamp(p.nitro+amount+(combo?.10:0),0,1);
+ p.trickTimer=1.05
+}
 function airStep(p,dt,delta){
  const s=wrap(p.s,length),pad=surface(p.offset,s,pads),ramp=surface(p.offset,s,ramps);
+ p.trickTimer=Math.max(0,p.trickTimer-dt);
  p.padTime=Math.max(0,p.padTime-dt);
  if(pad&&!p.onPad&&!p.air&&delta>0){p.padTime=1.55;p.v=Math.min(79,p.v+9)}
  p.onPad=!!pad;
- const floor=ramp?(s-ramp[0])/ramp[3]*ramp[4]:0;
- if(!p.air&&p.onRamp&&!ramp&&p.height>.05){p.air=true;p.vy=delta>0&&p.height>2?p.v*.153:0}
- if(p.air){p.vy-=17*dt;p.height+=p.vy*dt;if(p.height<=floor){p.height=floor;p.vy=0;p.air=false}}
- else{p.height=floor;p.vy=0}
- p.onRamp=!!ramp;
+ const profile=ramp&&rampProfile(ramp,(s-ramp[0])/ramp[3],p.offset);
+ const floor=profile?.height||0,old=ramps[p.rampIndex];
+ if(!p.air&&old&&!ramp&&p.height>.05){
+  const lip=delta>0&&s>=old[0]+old[3],face=rampProfile(old,1,p.offset);
+  const roll=lip&&old[5]&&face.depth>=rollEntry&&p.v>=18;
+  if(lip)p.height=face.height;
+  p.air=true;p.vy=roll?clamp(p.v*.18+face.depth*1.9,7.8,12.8):lip&&p.height>2?p.v*.153:0;
+  p.rollStart=p.rollAngle;p.rollGoal=roll?old[5]*(p.v>=55&&face.depth>=.45?2:1):0;
+  p.flightTime=0;p.flightDuration=(p.vy+Math.sqrt(p.vy*p.vy+34*p.height))/17;
+  p.rollCount=p.airSpins=p.trickTimer=0;p.combo=false;
+  // A banked takeoff gives some inward thrust, leaving room for the car to rotate.
+  if(roll)p.slip+=old[5]*.022
+ }
+ if(p.air){
+  p.height+=p.vy*dt-8.5*dt*dt;p.vy-=17*dt;p.flightTime+=dt;
+  const landing=p.height<=floor,u=landing?1:clamp(p.flightTime/Math.max(.001,p.flightDuration),0,1);
+  p.rollAngle=mix(p.rollStart,p.rollGoal*TAU,u*(.62+.38*u*(3-2*u)));
+  const turns=landing?Math.abs(p.rollGoal):Math.floor(Math.abs(p.rollAngle)/TAU);
+  if(turns>p.rollCount){p.rollCount=turns;trickBonus(p,.28)}
+  if(landing){
+   p.air=false;p.rollGoal=0;p.spinQueued=false;
+   if(p.airSpins||p.rollCount)p.trickTimer=1.05
+  }
+ }
+ if(!p.air){p.height=floor;p.vy=0;p.rollAngle=profile?.bank||0}
+ p.onRamp=!!(ramp&&!p.air&&(ramp[4]||profile.depth>0));
+ p.rampPitch=p.onRamp?profile.pitch:0;
+ p.rampIndex=p.onRamp?ramps.indexOf(ramp):-1;
 }
 const specs=[{"name":"LaFerrari","color":[0.92,0.039,0.021],"top":59,"acc":10.7,"grip":1.05,"mass":1370,"id":0},{"name":"BMW M4","color":[0.065,0.076,0.094],"top":54,"acc":10.1,"grip":1.15,"mass":1680,"id":1},{"name":"Aston Martin Vanquish","color":[0.035,0.29,0.225],"top":58,"acc":9.9,"grip":1.07,"mass":1770,"id":2},{"name":"McLaren Speedtail","color":[0.26,0.54,0.76],"top":63,"acc":9.65,"grip":0.99,"mass":1430,"id":3},{"name":"Porsche Carrera GT","color":[0.71,0.74,0.78],"top":56,"acc":10.35,"grip":1.13,"mass":1380,"id":4}];
 // Independent world-space pose. Track used only for boundary collisions and signed progress.
-function initial(){const t=track(0);return {spinSeq:0,spinTicks:0,spinAngle:0,spinCool:0,spinDir:1,spinAir:false,padTime:0,onPad:false,height:0,vy:0,air:false,onRamp:false,x:t.x,z:t.z,s:0,offset:0,index:0,v:0,heading:t.heading,slip:0,elapsed:0,drift:false,wall:false,finished:false,reverseHold:0,impact:0,contactAge:0,nitro:0,boost:0,nitroSeq:0,nitroAge:0,launch:0,steerMemory:0,driftHold:0,driftIntent:0,yawRate:0,impactYaw:0,impactSeq:0,impactSide:0,impactX:0,impactZ:0,tireSlip:0}}
+function initial(){const t=track(0);return {rampIndex:-1,rampPitch:0,rollAngle:0,rollStart:0,rollGoal:0,rollCount:0,flightTime:0,flightDuration:0,airSpins:0,trickTimer:0,combo:false,
+ spinExit:0,spinApplied:0,spinQueued:false,spinSeq:0,spinTicks:0,spinAngle:0,spinCool:0,spinDir:1,spinAir:false,padTime:0,onPad:false,height:0,vy:0,air:false,onRamp:false,x:t.x,z:t.z,s:0,offset:0,index:0,v:0,heading:t.heading,slip:0,elapsed:0,drift:false,wall:false,finished:false,reverseHold:0,impact:0,contactAge:0,nitro:0,boost:0,nitroSeq:0,nitroAge:0,launch:0,steerMemory:0,driftHold:0,driftIntent:0,yawRate:0,impactYaw:0,impactSeq:0,impactSide:0,impactX:0,impactZ:0,tireSlip:0}}
 function nearest(x,z,idx){let best=null;for(let d=-18;d<=18;d++){const i=wrap(idx+d,C.segments),a=points[i],b=points[i+1],dx=b.x-a.x,dz=b.z-a.z,k=clamp(((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz),0,1),px=a.x+dx*k,pz=a.z+dz*k,dist=(x-px)**2+(z-pz)**2;if(!best||dist<best.dist)best={dist,index:i,s:a.s+k*(b.s-a.s)}}const t=track(best.s);return {...best,t,offset:(x-t.x)*t.rx+(z-t.z)*t.rz}}
 function physics(p,input,dt,car){if(p.finished)return;
  const steer=clamp(input.steer,-1,1),gas=!!input.gas;
- // Spins rotate the chassis around the travel heading. One request per gesture.
+ // One request per double tap. During an aerial trick one more spin can be buffered.
  if(p.spinCool>0)p.spinCool--;
- if(Number.isInteger(input.spin)&&input.spin>p.spinSeq){
+ const tap=Number.isInteger(input.spin)&&input.spin>p.spinSeq;
+ if(tap){
   p.spinSeq=input.spin;
-  if(!p.spinTicks&&!p.spinCool&&(p.air||p.v>5)&&!p.wall){
-   p.spinAir=p.air;p.spinTicks=p.air?82:105;p.spinDir=steer<0?-1:1;
-   p.spinCool=p.air?123:188;p.boost=0;p.driftHold=0;
-  }
+  if(p.air&&p.spinAir&&p.spinTicks>0&&p.spinTicks<46)p.spinQueued=true
  }
- if(p.spinTicks){
-  const duration=p.spinAir?82:105,u=1-(--p.spinTicks)/duration;
+ if((tap||p.spinQueued)&&!p.spinTicks&&!p.spinCool&&(p.air||p.v>5)&&!p.wall){
+  p.spinQueued=false;p.spinAir=p.air;p.spinTicks=p.air?62:105;p.spinDir=steer>0?-1:1;
+  p.spinCool=p.air?62:138;p.boost=0;p.driftHold=0;p.spinExit=0;p.spinApplied=0;
+  if(!p.air)p.trickTimer=0
+ }
+ const spinning=!!p.spinTicks;
+ if(spinning){
+  const duration=p.spinAir?62:105,u=1-(--p.spinTicks)/duration;
+  if(u<.12&&Math.abs(steer)>.12)p.spinDir=-Math.sign(steer);
   p.spinAngle=p.spinTicks?p.spinDir*TAU*u*u*(3-2*u):0;
+  // Store the requested exit instead of resetting heading to the pre-spin tangent.
+  // Rotate the car first. Tire grip then transfers the new heading into its velocity.
+  const limit=clamp(32/Math.max(1,p.v),.44,1.18),f=clamp((u-.48)/.52,0,1);
+  p.spinExit=clamp(p.spinExit-steer*(p.spinAir?1.5:1.85)*limit/duration,-limit,limit);
+  const target=p.spinExit*f*f*(3-2*f),change=target-p.spinApplied;
+  p.heading=angle(p.heading+change);p.slip-=change*(p.air?.985:.81);p.spinApplied=target;
   if(!p.air)p.v*=Math.exp(-.12*dt);
   if(!p.wall)p.nitro=clamp(p.nitro+(p.spinAir?.40:.25)/duration,0,1);
+  if(!p.spinTicks&&p.spinAir&&!p.wall){p.airSpins++;trickBonus(p,0)}
  }
  const seq=Math.max(p.nitroSeq,Math.min(p.nitroSeq+2,Number.isInteger(input.nitro)?input.nitro:p.nitroSeq));
  for(let k=p.nitroSeq;k<seq;k++){if(p.boost===0&&p.nitro>=.05){p.boost=1;p.nitroAge=0;p.driftIntent=0}else if(p.boost===1){if(p.nitro>=.90&&p.nitroAge<=.40)p.boost=3;else if(p.nitroAge>=.35&&p.nitroAge<=.90)p.boost=2;else p.boost=1}}
@@ -114,7 +166,7 @@ function physics(p,input,dt,car){if(p.finished)return;
  // Intentional drift: high boost requires a much larger, sustained steering flick.
  const memory=p.steerMemory||0,turn=Math.abs(steer-memory),boosted=p.boost>0;
  p.steerMemory=mix(memory,steer,1-Math.exp(-dt*(boosted?5:8)));
- const request=p.v>11&&Math.abs(steer)>(boosted?.86:.48)&&turn>(boosted?.46:.34)&&(!boosted||p.nitroAge>.20);
+ const request=!spinning&&!p.air&&p.v>11&&Math.abs(steer)>(boosted?.86:.48)&&turn>(boosted?.46:.34)&&(!boosted||p.nitroAge>.20);
  p.driftIntent=clamp((p.driftIntent||0)+(request?dt:-dt*2.8),0,.20);
  p.driftHold=Math.max(0,(p.driftHold||0)-dt);
  if(p.driftIntent>=(boosted?.092:.025)){p.boost=0;p.nitroAge=0;p.driftHold=.90;p.driftIntent=0}
@@ -133,20 +185,23 @@ function physics(p,input,dt,car){if(p.finished)return;
  const gravity=p.air?0:9.81*(next.y-here.y)*C.segments/length*Math.cos(p.heading+p.slip-here.heading);
  const accel=(gas||p.boost?car.acc*Math.max(.15,1-.65*p.v/top):0)+extra,drag=.24+.0011*p.v*p.v+(!gas&&!p.boost?2.2:0),overspeed=Math.max(0,p.v-top)*1.6;p.v=clamp(p.v+(accel-gravity-drag-overspeed-(p.drift?1.0+Math.abs(p.slip)*2.2:0))*dt,0,Math.max(top,p.v));}
  const v=Math.abs(p.v),rate=Math.min(p.drift?2.15:1.75,v*.28,(p.drift?48:34)*car.grip/Math.max(5,v));
- const desiredYaw=-(p.air?.12:1)*steer*rate*Math.sign(p.v);
+ const desiredYaw=-(spinning?0:p.air?.38:1)*steer*rate*Math.sign(p.v);
  p.yawRate=mix(p.yawRate||0,desiredYaw,1-Math.exp(-dt*(p.drift?9:14)));
  p.impactYaw=(p.impactYaw||0)*Math.exp(-dt*(p.drift?2.8:5.5));
  p.heading=angle(p.heading+(p.yawRate+p.impactYaw)*dt);
  const load=clamp(v*Math.abs(p.yawRate)/Math.max(1,car.grip*29),0,1.8);
  const driftTarget=clamp(steer*Math.min(.74,v*.024)*(.55+.45*Math.min(1,load))+p.slip*.17,-.82,.82);
  const slipTarget=p.drift?driftTarget:clamp(steer*load*.035,-.065,.065);
- const recovery=(p.wall||p.contactAge>0?2.1:p.drift?3.6:7.5)*car.grip*(gas?1:1.30);
+ const recovery=(p.wall||p.contactAge>0?2.1:p.air?(p.spinAir&&(spinning||p.airSpins)?.32:1.25):spinning?2.9:p.drift?3.6:7.5)*car.grip*(gas?1:1.30);
  p.slip=mix(p.slip,slipTarget,1-Math.exp(-dt*recovery));p.tireSlip=Math.abs(p.slip)*v;
  const move=p.heading+p.slip,nx=p.x+Math.sin(move)*p.v*dt,nz=p.z+Math.cos(move)*p.v*dt;
  const n=nearest(nx,nz,p.index),bounds=roadBounds(n,p,0),side=n.offset<(bounds[0]+bounds[1])/2?-1:1,ox=n.t.rx*side,oz=n.t.rz*side;
  const facing=p.heading+p.spinAngle,forwardX=Math.sin(facing),forwardZ=Math.cos(facing),rightX=forwardZ,rightZ=-forwardX;
  const frontDot=forwardX*ox+forwardZ*oz,rightDot=rightX*ox+rightZ*oz;
- const support=2.10*Math.abs(frontDot)+1.05*Math.abs(rightDot),limit=(side>0?bounds[1]:-bounds[0])-support;
+ // Above the guardrail, the ends of the chassis can swing out beyond the curb.
+ // Keep the centre on the course, and restore the full footprint before landing.
+ const clearance=p.air?clamp((p.height-.65)/.85,0,1):0;
+ const support=mix(2.10*Math.abs(frontDot)+1.05*Math.abs(rightDot),1.05,clearance),limit=(side>0?bounds[1]:-bounds[0])-support;
  p.wall=n.offset*side>limit;
  p.contactAge=Math.max(0,p.contactAge-dt);p.impact=Math.max(0,p.impact-dt*3.5);
  if(p.wall){

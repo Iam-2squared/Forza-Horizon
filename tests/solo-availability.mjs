@@ -25,7 +25,7 @@ const env={
  }}
 };
 const request=(body,headers=sessionHeaders)=>app.fetch(new Request(origin+'/api/race',{method:'POST',headers:{...headers,'content-type':'application/json'},body:JSON.stringify(body)}),env);
-const solo={op:'soloBegin',mode:'solo',car:2,course:11,acceptLocal:true};
+const solo={op:'soloBegin',mode:'solo',car:2,course:12,acceptLocal:true};
 assert.equal((await request(solo,{origin})).status,401);
 assert.equal((await request(solo,{...sessionHeaders,origin:'https://invalid.test'})).status,403);
 verified=false;assert.equal((await request(solo)).status,401);
