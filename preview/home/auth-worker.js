@@ -39,7 +39,12 @@ function loginPage(home){
  "const f=document.getElementById('login'),b=document.getElementById('submit'),m=document.getElementById('message'),p=document.getElementById('pin');f.addEventListener('submit',async e=>{e.preventDefault();if(b.disabled)return;b.disabled=true;b.textContent='認証中…';m.textContent='';try{const payload={cohortCode:document.getElementById('cohort').value,attendanceNumber:Number(document.getElementById('number').value),accountPin:p.value};p.value='';const r=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify(payload)});const v=await r.json();if(r.ok&&v.ok){location.replace('/');return}m.textContent=v.message||'ログインできませんでした。';}catch{m.textContent='通信に失敗しました。再試行してください。'}finally{b.disabled=false;b.textContent='LOGIN';p.focus()}});"+
  '</script><script src="/presence.js" defer></script></body></html>';
 }
+import {playGate} from './play-gate.mjs';
 export function createHandler(home,solo,presenceScript,raceScript){
+ const game=buildGame(home,solo,presenceScript,raceScript);
+ return {fetch(req,env){return playGate(req,env,()=>game.fetch(req,env))}};
+}
+function buildGame(home,solo,presenceScript,raceScript){
  const login=loginPage(home);
  return {async fetch(req,env){
  const u=new URL(req.url),path=u.pathname,method=req.method;
